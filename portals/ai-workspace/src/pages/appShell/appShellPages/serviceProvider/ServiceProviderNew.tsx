@@ -59,6 +59,16 @@ import {
 } from '../../../../utils/providerTemplateDisplay';
 import TemplateVersionDialog from './AddNewProvider/TemplateVersionDialog';
 import { getErrorMessage, getFieldErrors } from '../../../../utils/apiError';
+import {
+  addHubProviderToOrganization,
+  getModelHubProviders,
+  getModelHubTemplate,
+  getHubImportErrorMessage,
+  isModelHubEnabled,
+  needsEndpointUrl,
+  type ModelHubProvider,
+} from '../../../../apis/modelHubApis';
+import HubEndpointDialog from './AddNewProvider/HubEndpointDialog';
 import { withUpstreamValuePrefix } from '../../../../utils/providerTemplateFields';
 import { FormattedMessage } from 'react-intl';
 import { reorderItem } from '../../../../Components/GuardrailPill';
@@ -184,6 +194,28 @@ export default function ServiceProviderNew() {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     null
   );
+
+  // Model Hub providers offered beside the organization's templates. A Hub that
+  // is off, unconfigured or unreachable just offers nothing.
+  const [hubProviders, setHubProviders] = useState<ModelHubProvider[]>([]);
+  const [importingHubProvider, setImportingHubProvider] = useState<string | null>(null);
+  // A self-hosted Hub provider waiting for the user's server URL.
+  const [hubEndpointPending, setHubEndpointPending] = useState<{
+    provider: ModelHubProvider;
+    template: ProviderTemplate;
+  } | null>(null);
+  useEffect(() => {
+    if (!isModelHubEnabled()) return;
+    let isActive = true;
+    getModelHubProviders()
+      .then((providers) => {
+        if (isActive) setHubProviders(providers);
+      })
+      .catch((error) => logger.warn('Model Hub providers could not be loaded:', error));
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const [selectedTemplateVersion, setSelectedTemplateVersion] = useState<
     string | null
@@ -548,6 +580,48 @@ export default function ServiceProviderNew() {
     setVersionDialogOpen(true);
   };
 
+  // Picking a Hub provider adds its template to the organization, then selects
+  // it like any other template.
+  const reportHubFailure = (error: unknown) => {
+    logger.error('Adding a Model Hub provider failed:', error);
+    showSnackbar(getHubImportErrorMessage(error), 'error');
+  };
+
+  const addHubProvider = async (
+    provider: ModelHubProvider,
+    template: ProviderTemplate,
+    endpointUrl?: string
+  ) => {
+    setImportingHubProvider(provider.name);
+    try {
+      const addedTemplate = await addHubProviderToOrganization(provider, template, endpointUrl);
+      await refreshTemplates();
+      await handleSelectTemplate(addedTemplate);
+    } catch (error) {
+      reportHubFailure(error);
+    } finally {
+      setImportingHubProvider(null);
+    }
+  };
+
+  const handleSelectHubProvider = async (provider: ModelHubProvider) => {
+    setImportingHubProvider(provider.name);
+    let template: ProviderTemplate;
+    try {
+      template = await getModelHubTemplate(provider.name, provider.version);
+    } catch (error) {
+      setImportingHubProvider(null);
+      reportHubFailure(error);
+      return;
+    }
+    if (needsEndpointUrl(template)) {
+      setImportingHubProvider(null);
+      setHubEndpointPending({ provider, template });
+      return;
+    }
+    await addHubProvider(provider, template);
+  };
+
   return (
     <PageContent fullWidth>
       <Button
@@ -584,7 +658,23 @@ export default function ServiceProviderNew() {
             onRetryTemplates={refreshTemplates}
             selectedTemplateVersion={selectedTemplateVersion ?? undefined}
             onSelectTemplate={(template) => void handleSelectTemplate(template)}
+            hubProviders={hubProviders}
+            importingHubProvider={importingHubProvider}
+            onSelectHubProvider={(provider) => void handleSelectHubProvider(provider)}
           />
+
+          {hubEndpointPending && (
+            <HubEndpointDialog
+              open
+              displayName={hubEndpointPending.provider.displayName}
+              onClose={() => setHubEndpointPending(null)}
+              onConfirm={(endpointUrl) => {
+                const { provider, template } = hubEndpointPending;
+                setHubEndpointPending(null);
+                void addHubProvider(provider, template, endpointUrl);
+              }}
+            />
+          )}
 
           {pendingTemplate && (
             <TemplateVersionDialog
