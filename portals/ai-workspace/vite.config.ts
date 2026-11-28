@@ -105,6 +105,7 @@ const browserSafeEnvVars = [
   'APIP_AIW_AUTH_CLAIM_MAPPINGS_',   // all claim-name mappings, no secrets share this
   'APIP_AIW_DEV_PORTAL_BASE_URL',
   'APIP_AIW_API_POLICY_HUB',
+  'APIP_AIW_API_MODEL_HUB',
   'APIP_AIW_POLICY_HUB_WEB_URL',
   'APIP_AIW_MOESIF_WEB_URL',
   'APIP_AIW_MOESIF_APP_API_KEY',     // Moesif publishable Application Id
