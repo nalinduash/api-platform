@@ -239,25 +239,53 @@ func TestLLMProviderTemplateServiceCreate_RewritesReservedWSO2Prefix(t *testing.
 	}
 }
 
-func TestLLMProviderTemplateServiceCreate_RejectsMissingEndpoint(t *testing.T) {
+func TestLLMProviderTemplateServiceCreate_RejectsMissingMetadata(t *testing.T) {
 	repo := &mockLLMProviderTemplateCRUDRepo{}
 	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
 
-	// No metadata at all.
-	req := &api.LLMProviderTemplate{DisplayName: "No Endpoint", Version: "v1.0"}
+	req := &api.LLMProviderTemplate{DisplayName: "No Metadata", Version: "v1.0"}
 	if _, err := svc.Create("org-1", "alice", req); !apperror.ValidationFailed.Is(err) {
-		t.Fatalf("expected ErrInvalidInput when endpoint is missing, got: %v", err)
+		t.Fatalf("expected ErrInvalidInput when metadata is missing, got: %v", err)
 	}
+	if repo.createCalled {
+		t.Fatalf("did not expect repository create to be called")
+	}
+}
 
-	// Metadata present but endpointUrl blank.
+// A template without a default endpoint (a self-hosted server) is allowed:
+// each provider made from it gives its own URL.
+func TestLLMProviderTemplateServiceCreate_AllowsMissingEndpoint(t *testing.T) {
 	blank := "   "
-	req2 := &api.LLMProviderTemplate{
-		DisplayName: "Blank Endpoint",
-		Version:     "v1.0",
-		Metadata:    &api.LLMProviderTemplateMetadata{EndpointUrl: &blank},
+	for name, endpoint := range map[string]*string{"absent": nil, "blank": &blank} {
+		repo := &mockLLMProviderTemplateCRUDRepo{}
+		svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+		req := &api.LLMProviderTemplate{
+			DisplayName: "Self Hosted " + name,
+			Version:     "v1.0",
+			Metadata:    &api.LLMProviderTemplateMetadata{EndpointUrl: endpoint},
+		}
+		if _, err := svc.Create("org-1", "alice", req); err != nil {
+			t.Fatalf("[%s] expected no error for a template without an endpoint, got: %v", name, err)
+		}
+		if !repo.createCalled {
+			t.Fatalf("[%s] expected repository create to be called", name)
+		}
 	}
-	if _, err := svc.Create("org-1", "alice", req2); !apperror.ValidationFailed.Is(err) {
-		t.Fatalf("expected ErrInvalidInput when endpoint is blank, got: %v", err)
+}
+
+func TestLLMProviderTemplateServiceCreate_RejectsInvalidEndpoint(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+	invalid := "not a url"
+	req := &api.LLMProviderTemplate{
+		DisplayName: "Bad Endpoint",
+		Version:     "v1.0",
+		Metadata:    &api.LLMProviderTemplateMetadata{EndpointUrl: &invalid},
+	}
+	if _, err := svc.Create("org-1", "alice", req); !apperror.ValidationFailed.Is(err) {
+		t.Fatalf("expected ErrInvalidInput for an invalid endpoint, got: %v", err)
 	}
 	if repo.createCalled {
 		t.Fatalf("did not expect repository create to be called")
