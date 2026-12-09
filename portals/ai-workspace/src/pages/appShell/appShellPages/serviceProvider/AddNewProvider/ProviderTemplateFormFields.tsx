@@ -242,33 +242,38 @@ export default function ProviderTemplateFormFields({
         </FormControl>
       </Grid>
 
-      {/* Upstream URL - only show if not provided by template */}
-      {!hasTemplateUrl && (
-        <Grid size={{ xs: 12 }}>
-          <FormControl fullWidth>
-            <FormLabel required>
-              <FormattedMessage
-                id="aiWorkspace.pages.appShell.appShellPages.serviceProvider.AddNewProvider.ProviderTemplateFormFields.upstream.url"
-                defaultMessage={'Upstream URL'}
-              />
-            </FormLabel>
-            <TextField
-              fullWidth
-              value={formState.upstreamUrl}
-              onChange={(e) =>
-                setFormState((prev) => ({
-                  ...prev,
-                  upstreamUrl: e.target.value,
-                }))
-              }
-              placeholder="https://api.openai.com/v1"
-              error={Boolean(fieldErrors.upstreamUrl)}
-              helperText={fieldErrors.upstreamUrl || 'The base URL of the upstream LLM provider'}
-              data-cyid="provider-upstream-url-input"
+      {/* Upstream URL - always shown; fixed when the template provides one,
+          entered per provider when it does not (a self-hosted server). */}
+      <Grid size={{ xs: 12 }}>
+        <FormControl fullWidth>
+          <FormLabel required>
+            <FormattedMessage
+              id="aiWorkspace.pages.appShell.appShellPages.serviceProvider.AddNewProvider.ProviderTemplateFormFields.upstream.url"
+              defaultMessage={'Upstream URL'}
             />
-          </FormControl>
-        </Grid>
-      )}
+          </FormLabel>
+          <TextField
+            fullWidth
+            value={formState.upstreamUrl}
+            onChange={(e) =>
+              setFormState((prev) => ({
+                ...prev,
+                upstreamUrl: e.target.value,
+              }))
+            }
+            disabled={hasTemplateUrl}
+            placeholder="https://api.openai.com/v1"
+            error={Boolean(fieldErrors.upstreamUrl)}
+            helperText={
+              fieldErrors.upstreamUrl ||
+              (hasTemplateUrl
+                ? 'Set by the provider template'
+                : 'The base URL of the upstream LLM provider')
+            }
+            data-cyid="provider-upstream-url-input"
+          />
+        </FormControl>
+      </Grid>
 
       {/* Auth Type - only show if not provided by template */}
       {!hasTemplateAuthType && (

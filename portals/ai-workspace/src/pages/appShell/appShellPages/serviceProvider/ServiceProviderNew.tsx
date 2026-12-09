@@ -65,10 +65,8 @@ import {
   getModelHubTemplate,
   getHubImportErrorMessage,
   isModelHubEnabled,
-  needsEndpointUrl,
   type ModelHubProvider,
 } from '../../../../apis/modelHubApis';
-import HubEndpointDialog from './AddNewProvider/HubEndpointDialog';
 import { withUpstreamValuePrefix } from '../../../../utils/providerTemplateFields';
 import { FormattedMessage } from 'react-intl';
 import { reorderItem } from '../../../../Components/GuardrailPill';
@@ -199,11 +197,6 @@ export default function ServiceProviderNew() {
   // is off, unconfigured or unreachable just offers nothing.
   const [hubProviders, setHubProviders] = useState<ModelHubProvider[]>([]);
   const [importingHubProvider, setImportingHubProvider] = useState<string | null>(null);
-  // A self-hosted Hub provider waiting for the user's server URL.
-  const [hubEndpointPending, setHubEndpointPending] = useState<{
-    provider: ModelHubProvider;
-    template: ProviderTemplate;
-  } | null>(null);
   useEffect(() => {
     if (!isModelHubEnabled()) return;
     let isActive = true;
@@ -589,12 +582,11 @@ export default function ServiceProviderNew() {
 
   const addHubProvider = async (
     provider: ModelHubProvider,
-    template: ProviderTemplate,
-    endpointUrl?: string
+    template: ProviderTemplate
   ) => {
     setImportingHubProvider(provider.name);
     try {
-      const addedTemplate = await addHubProviderToOrganization(provider, template, endpointUrl);
+      const addedTemplate = await addHubProviderToOrganization(provider, template);
       await refreshTemplates();
       await handleSelectTemplate(addedTemplate);
     } catch (error) {
@@ -612,11 +604,6 @@ export default function ServiceProviderNew() {
     } catch (error) {
       setImportingHubProvider(null);
       reportHubFailure(error);
-      return;
-    }
-    if (needsEndpointUrl(template)) {
-      setImportingHubProvider(null);
-      setHubEndpointPending({ provider, template });
       return;
     }
     await addHubProvider(provider, template);
@@ -662,19 +649,6 @@ export default function ServiceProviderNew() {
             importingHubProvider={importingHubProvider}
             onSelectHubProvider={(provider) => void handleSelectHubProvider(provider)}
           />
-
-          {hubEndpointPending && (
-            <HubEndpointDialog
-              open
-              displayName={hubEndpointPending.provider.displayName}
-              onClose={() => setHubEndpointPending(null)}
-              onConfirm={(endpointUrl) => {
-                const { provider, template } = hubEndpointPending;
-                setHubEndpointPending(null);
-                void addHubProvider(provider, template, endpointUrl);
-              }}
-            />
-          )}
 
           {pendingTemplate && (
             <TemplateVersionDialog

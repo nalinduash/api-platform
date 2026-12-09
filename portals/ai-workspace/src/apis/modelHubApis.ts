@@ -154,21 +154,15 @@ export const findTemplateForHubProvider = (
   templates.find((template) => isTemplateForProvider(template, provider) && template.isLatest !== false) ??
   templates.find((template) => isTemplateForProvider(template, provider));
 
-/**
- * Platform API needs a default endpoint on every template. A self-hosted
- * provider has none in the Hub, so the user supplies their server's URL.
- */
-export const needsEndpointUrl = (template: ProviderTemplate): boolean =>
-  !template.metadata?.endpointUrl;
 
-/** The body to POST for an import, with the endpoint the user gave, if any. */
-export const toImportBody = (template: ProviderTemplate, endpointUrl?: string): ProviderTemplate => ({
+/**
+ * The body to POST for an import. A self-hosted provider has no default
+ * endpoint in the Hub, so its template has none either: each provider made
+ * from it gives its own server URL in the provider form.
+ */
+export const toImportBody = (template: ProviderTemplate): ProviderTemplate => ({
   ...template,
   managedBy: HUB_MANAGED_BY,
-  metadata: {
-    ...template.metadata,
-    endpointUrl: endpointUrl?.trim() || template.metadata?.endpointUrl,
-  },
 });
 
 /**
@@ -179,11 +173,10 @@ export const toImportBody = (template: ProviderTemplate, endpointUrl?: string): 
  */
 export const addHubProviderToOrganization = async (
   provider: ModelHubProvider,
-  template: ProviderTemplate,
-  endpointUrl?: string
+  template: ProviderTemplate
 ): Promise<ProviderTemplate> => {
   try {
-    return await createProviderTemplate(toImportBody(template, endpointUrl), PLATFORM_API_BASE_URL);
+    return await createProviderTemplate(toImportBody(template), PLATFORM_API_BASE_URL);
   } catch (error) {
     if (getHttpStatus(error) !== 409) throw error;
     const existing = findTemplateForHubProvider(
