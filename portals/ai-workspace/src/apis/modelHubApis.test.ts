@@ -42,7 +42,6 @@ import {
   findTemplateForHubProvider,
   getModelHubProviders,
   getHubImportErrorMessage,
-  needsEndpointUrl,
   toImportBody,
   getModelHubTemplate,
   getHubProvidersToOffer,
@@ -167,26 +166,25 @@ describe('importing a Hub provider', () => {
     expect(toImportBody(hubTemplate).managedBy).toBe('model-hub');
   });
 
-  it('asks for an endpoint only when the Hub has none', () => {
-    expect(needsEndpointUrl(hubTemplate)).toBe(true);
-    const withUrl = toImportBody(hubTemplate, ' https://vllm.example.com/v1 ');
-    expect(withUrl.metadata?.endpointUrl).toBe('https://vllm.example.com/v1');
-    expect(withUrl.metadata?.auth?.header).toBe('Authorization');
-    expect(needsEndpointUrl(withUrl)).toBe(false);
+  it('imports a self-hosted template without an endpoint, keeping its metadata', () => {
+    const body = toImportBody(hubTemplate);
+    expect(body.metadata?.endpointUrl).toBeUndefined();
+    expect(body.metadata?.auth?.header).toBe('Authorization');
   });
 
   it('creates the template and returns what Platform API stored', async () => {
     createProviderTemplate.mockResolvedValue(created);
-    await expect(addHubProviderToOrganization(provider, hubTemplate, 'https://vllm.example.com/v1')).resolves.toBe(created);
+    await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(created);
     const [body, base] = createProviderTemplate.mock.calls[0];
     expect(base).toBe('/cp');
-    expect(body).toMatchObject({ managedBy: 'model-hub', metadata: { endpointUrl: 'https://vllm.example.com/v1' } });
+    expect(body).toMatchObject({ managedBy: 'model-hub' });
+    expect(body.metadata?.endpointUrl).toBeUndefined();
   });
 
   it('uses the existing template when the organization already has it (409)', async () => {
     createProviderTemplate.mockRejectedValue(httpError(409));
     getProviderTemplates.mockResolvedValue({ list: [{ id: 'openai', displayName: 'OpenAI', version: 'v1.0' }, created] });
-    await expect(addHubProviderToOrganization(provider, hubTemplate, 'https://x.example.com')).resolves.toBe(created);
+    await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(created);
   });
 
   it('passes a permission failure (403) to the caller', async () => {
