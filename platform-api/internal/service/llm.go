@@ -275,8 +275,13 @@ func (s *LLMProviderTemplateService) Create(orgUUID, createdBy string, req *api.
 	if req.Metadata == nil {
 		return nil, apperror.ValidationFailed.New("The metadata field is required.")
 	}
-	if err := utils.ValidateExternalURL(context.Background(), strings.TrimSpace(utils.ValueOrEmpty(req.Metadata.EndpointUrl))); err != nil {
-		return nil, apperror.ValidationFailed.New("The metadata endpointUrl must be a valid, publicly reachable URL.")
+	// endpointUrl is only the default a new provider starts from, so a template
+	// may leave it out (a self-hosted server, as the AWS Bedrock built-in does);
+	// each provider then gives its own URL.
+	if endpointURL := strings.TrimSpace(utils.ValueOrEmpty(req.Metadata.EndpointUrl)); endpointURL != "" {
+		if err := utils.ValidateExternalURL(context.Background(), endpointURL); err != nil {
+			return nil, apperror.ValidationFailed.New("The metadata endpointUrl must be a valid, publicly reachable URL.")
+		}
 	}
 	// Apply server.network_security.access_control to the URLs in the request,
 	// metadata.openapiSpecUrl included (see CheckRequestURLs).
