@@ -245,6 +245,42 @@ func TestLLMProviderTemplateRepo_GetByID_ExactVersion(t *testing.T) {
 	}
 }
 
+// The Model Hub source lives in the configuration column with the rest of the
+// metadata, so it is written and read back without a schema change.
+func TestLLMProviderTemplateRepo_StoresModelHubSource(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+
+	repo := NewLLMProviderTemplateRepo(db)
+
+	orgUUID := "org-tpl-hub"
+	createTestOrganizationAndProject(t, db, orgUUID, "project-tpl-hub")
+
+	tpl := &model.LLMProviderTemplate{
+		OrganizationUUID: orgUUID,
+		ID:               "gemini-hub",
+		GroupID:          "gemini-hub",
+		Name:             "Gemini Hub",
+		ManagedBy:        "model-hub",
+		Version:          "v1.0",
+		Metadata: &model.LLMProviderTemplateMetadata{
+			ModelHub: &model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"},
+		},
+	}
+	if err := repo.Create(tpl); err != nil {
+		t.Fatalf("failed to create template: %v", err)
+	}
+
+	got, err := repo.GetByID("gemini-hub", orgUUID)
+	if err != nil {
+		t.Fatalf("GetByID error: %v", err)
+	}
+	want := model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+	if got == nil || got.Metadata == nil || got.Metadata.ModelHub == nil || *got.Metadata.ModelHub != want {
+		t.Fatalf("GetByID = %+v, want metadata.modelHub %+v", got, want)
+	}
+}
+
 // CreateImportedVersion must decide is_latest from the family it reads inside its own transaction
 // (not from any pre-computed value), so a lower version added after a higher one never steals the
 // latest slot and a genuine duplicate version is rejected. This is the regression guard for the

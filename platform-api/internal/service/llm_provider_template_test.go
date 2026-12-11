@@ -292,6 +292,118 @@ func TestLLMProviderTemplateServiceCreate_RejectsInvalidEndpoint(t *testing.T) {
 	}
 }
 
+// A template imported from the Model Hub records the provider version it came from.
+func TestLLMProviderTemplateServiceCreate_RecordsModelHubSource(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+	req := validTemplateRequest("Gemini Hub")
+	req.Metadata.ModelHub = &api.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+	resp, err := svc.Create("org-1", "alice", req)
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	want := model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+	if repo.created == nil || repo.created.Metadata == nil || repo.created.Metadata.ModelHub == nil || *repo.created.Metadata.ModelHub != want {
+		t.Fatalf("expected the Model Hub source to be stored, got: %#v", repo.created)
+	}
+	if resp.Metadata == nil || resp.Metadata.ModelHub == nil || resp.Metadata.ModelHub.Provider != "gemini" || resp.Metadata.ModelHub.Version != "1.0" {
+		t.Fatalf("expected the Model Hub source in the response, got: %#v", resp.Metadata)
+	}
+}
+
+func TestLLMProviderTemplateServiceCreate_RejectsInvalidModelHubSource(t *testing.T) {
+	cases := map[string]api.LLMProviderTemplateModelHubSource{
+		"empty provider":      {Provider: "", Version: "1.0"},
+		"upper case provider": {Provider: "Gemini", Version: "1.0"},
+		"provider with slash": {Provider: "gemini/x", Version: "1.0"},
+		"long provider":       {Provider: strings.Repeat("a", 65), Version: "1.0"},
+		"empty version":       {Provider: "gemini", Version: ""},
+		"prefixed version":    {Provider: "gemini", Version: "v1.0"},
+		"one part version":    {Provider: "gemini", Version: "1"},
+	}
+	for name, source := range cases {
+		repo := &mockLLMProviderTemplateCRUDRepo{}
+		svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+		req := validTemplateRequest("Gemini Hub")
+		req.Metadata.ModelHub = &source
+		if _, err := svc.Create("org-1", "alice", req); !apperror.ValidationFailed.Is(err) {
+			t.Fatalf("[%s] expected ErrInvalidInput, got: %v", name, err)
+		}
+		if repo.createCalled {
+			t.Fatalf("[%s] did not expect repository create to be called", name)
+		}
+	}
+}
+
+// Where a template came from does not change when it is edited: an update that
+// leaves modelHub out, or sends another value, keeps the stored one.
+func TestLLMProviderTemplateServiceUpdate_KeepsModelHubSource(t *testing.T) {
+	stored := &model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+	for name, sent := range map[string]*api.LLMProviderTemplateModelHubSource{
+		"omitted": nil,
+		"changed": {Provider: "openai", Version: "2.0"},
+	} {
+		repo := &mockLLMProviderTemplateCRUDRepo{}
+		repo.getByIDFunc = func(templateID, orgUUID string) (*model.LLMProviderTemplate, error) {
+			return &model.LLMProviderTemplate{
+				ID:               templateID,
+				OrganizationUUID: orgUUID,
+				ManagedBy:        "model-hub",
+				Version:          "v1.0",
+				Metadata:         &model.LLMProviderTemplateMetadata{EndpointURL: "https://api.example.com", ModelHub: stored},
+			}, nil
+		}
+		svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+		req := validTemplateRequest("Gemini Hub")
+		req.Metadata.ModelHub = sent
+		if _, err := svc.Update("org-1", "gemini-hub", "alice", req); err != nil {
+			t.Fatalf("[%s] expected no error, got: %v", name, err)
+		}
+		if repo.updated == nil || repo.updated.Metadata == nil || repo.updated.Metadata.ModelHub == nil || *repo.updated.Metadata.ModelHub != *stored {
+			t.Fatalf("[%s] expected the stored Model Hub source to be kept, got: %#v", name, repo.updated)
+		}
+	}
+
+	// Also when the update sends no metadata at all.
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	repo.getByIDFunc = func(templateID, orgUUID string) (*model.LLMProviderTemplate, error) {
+		return &model.LLMProviderTemplate{
+			ID: templateID, OrganizationUUID: orgUUID, ManagedBy: "model-hub", Version: "v1.0",
+			Metadata: &model.LLMProviderTemplateMetadata{ModelHub: stored},
+		}, nil
+	}
+	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+	req := validTemplateRequest("Gemini Hub")
+	req.Metadata = nil
+	if _, err := svc.Update("org-1", "gemini-hub", "alice", req); err != nil {
+		t.Fatalf("[no metadata] expected no error, got: %v", err)
+	}
+	if repo.updated == nil || repo.updated.Metadata == nil || repo.updated.Metadata.ModelHub == nil || *repo.updated.Metadata.ModelHub != *stored {
+		t.Fatalf("[no metadata] expected the stored Model Hub source to be kept, got: %#v", repo.updated)
+	}
+}
+
+// A template that did not come from the Hub cannot be given a Hub source by an update.
+func TestLLMProviderTemplateServiceUpdate_DoesNotAddModelHubSource(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	repo.getByIDFunc = func(templateID, orgUUID string) (*model.LLMProviderTemplate, error) {
+		return &model.LLMProviderTemplate{ID: templateID, OrganizationUUID: orgUUID, ManagedBy: "organization", Version: "v1.0"}, nil
+	}
+	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+
+	req := validTemplateRequest("My Provider")
+	req.Metadata.ModelHub = &api.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+	if _, err := svc.Update("org-1", "my-provider", "alice", req); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if repo.updated == nil || repo.updated.Metadata == nil || repo.updated.Metadata.ModelHub != nil {
+		t.Fatalf("expected no Model Hub source to be added, got: %#v", repo.updated)
+	}
+}
+
 func TestLLMProviderTemplateServiceCreate_RejectsEmptyName(t *testing.T) {
 	repo := &mockLLMProviderTemplateCRUDRepo{}
 	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
@@ -852,5 +964,20 @@ func TestLLMProviderTemplateServiceDeleteVersion_Success(t *testing.T) {
 	}
 	if !repo.deleteVersionCalled {
 		t.Fatalf("expected repository DeleteVersion to be called")
+	}
+}
+
+// The list carries the Model Hub source, so a console can tell which Hub
+// provider a template came from without fetching each template.
+func TestTemplateListItem_IncludesModelHubSource(t *testing.T) {
+	item := templateListItem(&model.LLMProviderTemplate{
+		ID:       "gemini-hub",
+		Metadata: &model.LLMProviderTemplateMetadata{ModelHub: &model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}},
+	})
+	if item.ModelHub == nil || item.ModelHub.Provider != "gemini" || item.ModelHub.Version != "1.0" {
+		t.Fatalf("expected the Model Hub source in the list item, got: %#v", item.ModelHub)
+	}
+	if templateListItem(&model.LLMProviderTemplate{ID: "custom"}).ModelHub != nil {
+		t.Fatalf("expected no Model Hub source for a template that did not come from the Hub")
 	}
 }
