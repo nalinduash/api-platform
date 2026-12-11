@@ -21,7 +21,6 @@ import { API_BASE_URLS, isFeatureEnabled } from '../config.env';
 import { PLATFORM_API_BASE_URL } from '../paths';
 import { getErrorCode, getErrorMessage, getHttpStatus } from '../utils/apiError';
 import { createProviderTemplate, getProviderTemplates } from './providerTemplateApis';
-import { familyHandle } from '../utils/providerTemplateDisplay';
 import type { ProviderTemplate } from '../utils/types';
 
 /**
@@ -115,31 +114,19 @@ export const getModelHubTemplate = async (
  */
 export const HUB_MANAGED_BY = 'model-hub';
 
-/**
- * The handle Platform API derives from a display name: lower case, spaces and
- * underscores as hyphens, other characters dropped. It ignores a template's id.
- */
-const toTemplateHandle = (displayName: string): string =>
-  displayName
-    .toLowerCase()
-    .replace(/[\s_]+/g, '-')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
+/** Who manages Platform API's built-in templates. */
+const BUILT_IN_MANAGED_BY = 'wso2';
 
 /**
  * True when the template is (any version of) this Hub provider. A template
- * imported from the Hub records its provider, which decides. One without a
- * record (a built-in, a custom template, or an import made before the record
- * existed) is matched by name.
+ * imported from the Hub is matched by the provider it recorded. A built-in
+ * records none; its group id is 'wso2-' and the Hub provider's name. Any other
+ * template is never taken for a Hub provider.
  */
 const isTemplateForProvider = (template: ProviderTemplate, provider: ModelHubProvider): boolean => {
   const source = template.modelHub ?? template.metadata?.modelHub;
   if (source) return source.provider === provider.name;
-  const names = new Set([provider.name, `wso2-${provider.name}`, toTemplateHandle(provider.displayName)]);
-  const family = familyHandle(template.id).toLowerCase();
-  const group = (template.groupId ?? '').toLowerCase();
-  return names.has(family) || names.has(group);
+  return template.managedBy === BUILT_IN_MANAGED_BY && template.groupId === `wso2-${provider.name}`;
 };
 
 /**
@@ -177,7 +164,8 @@ export const toImportBody = (template: ProviderTemplate, provider: ModelHubProvi
 /**
  * Adds a Hub provider's template to the organization and returns the template.
  * When the organization already has it (added in another tab, say), Platform
- * API answers 409 and the existing template is returned instead. Any other
+ * API answers 409 and the existing template is returned instead. A 409 for a
+ * template of the same name that is not this Hub provider, and any other
  * failure, a 403 included, is thrown for the caller to report.
  */
 export const addHubProviderToOrganization = async (
@@ -204,6 +192,10 @@ export const addHubProviderToOrganization = async (
  */
 export const getHubImportErrorMessage = (error: unknown): string => {
   if (getHttpStatus(error) === 403) return 'You do not have permission to add provider templates.';
+  // A 409 that reaches here is a template of the same name that did not come from the Hub.
+  if (getHttpStatus(error) === 409) {
+    return 'A provider template with this name already exists. Rename that template, then add this provider again.';
+  }
   if (getErrorCode(error) === 'VALIDATION_FAILED') {
     return getErrorMessage(error, 'The provider could not be added from the Model Hub.');
   }
