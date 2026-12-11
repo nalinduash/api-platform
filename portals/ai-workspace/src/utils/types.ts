@@ -495,11 +495,19 @@ export interface TemplateMetadataAuth {
  * Template metadata configuration
  * Contains default upstream configuration values
  */
+/** The Model Hub provider version a template was imported from. */
+export interface ModelHubSource {
+  provider: string;
+  version: string;
+}
+
 export interface TemplateMetadata {
   endpointUrl?: string;
   auth?: TemplateMetadataAuth;
   logoUrl?: string;
   openapiSpecUrl?: string;
+  /** Set by Platform API when the template is created; kept on every update. */
+  modelHub?: ModelHubSource;
 }
 
 /**
@@ -531,6 +539,8 @@ export interface ProviderTemplate {
   requestModel?: TokenLocation;
   responseModel?: TokenLocation;
   metadata?: TemplateMetadata;
+  /** The Model Hub source, as the template list carries it (single reads have it under metadata). */
+  modelHub?: ModelHubSource;
   resourceMappings?: ResourceMappings;
   openapi?: string;
   createdBy?: string;

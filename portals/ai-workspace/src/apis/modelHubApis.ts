@@ -127,8 +127,15 @@ const toTemplateHandle = (displayName: string): string =>
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
 
-/** True when the template is (any version of) this Hub provider. */
+/**
+ * True when the template is (any version of) this Hub provider. A template
+ * imported from the Hub records its provider, which decides. One without a
+ * record (a built-in, a custom template, or an import made before the record
+ * existed) is matched by name.
+ */
 const isTemplateForProvider = (template: ProviderTemplate, provider: ModelHubProvider): boolean => {
+  const source = template.modelHub ?? template.metadata?.modelHub;
+  if (source) return source.provider === provider.name;
   const names = new Set([provider.name, `wso2-${provider.name}`, toTemplateHandle(provider.displayName)]);
   const family = familyHandle(template.id).toLowerCase();
   const group = (template.groupId ?? '').toLowerCase();
@@ -156,13 +163,15 @@ export const findTemplateForHubProvider = (
 
 
 /**
- * The body to POST for an import. A self-hosted provider has no default
- * endpoint in the Hub, so its template has none either: each provider made
- * from it gives its own server URL in the provider form.
+ * The body to POST for an import. It records the Hub provider version the
+ * template came from in metadata.modelHub. A self-hosted provider has no
+ * default endpoint in the Hub, so its template has none either: each provider
+ * made from it gives its own server URL in the provider form.
  */
-export const toImportBody = (template: ProviderTemplate): ProviderTemplate => ({
+export const toImportBody = (template: ProviderTemplate, provider: ModelHubProvider): ProviderTemplate => ({
   ...template,
   managedBy: HUB_MANAGED_BY,
+  metadata: { ...template.metadata, modelHub: { provider: provider.name, version: provider.version } },
 });
 
 /**
@@ -176,7 +185,7 @@ export const addHubProviderToOrganization = async (
   template: ProviderTemplate
 ): Promise<ProviderTemplate> => {
   try {
-    return await createProviderTemplate(toImportBody(template), PLATFORM_API_BASE_URL);
+    return await createProviderTemplate(toImportBody(template, provider), PLATFORM_API_BASE_URL);
   } catch (error) {
     if (getHttpStatus(error) !== 409) throw error;
     const existing = findTemplateForHubProvider(
