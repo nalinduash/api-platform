@@ -133,15 +133,16 @@ describe('hubProvidersToOffer', () => {
   const template = (fields: Partial<ProviderTemplate>) =>
     ({ id: 'x', displayName: 'X', version: 'v1.0', ...fields }) as ProviderTemplate;
 
-  it('hides providers the organization already has', () => {
-    expect(getHubProvidersToOffer(hub, [template({ id: 'openai' })]).map((hubProvider) => hubProvider.name)).toEqual(['vllm']);
+  it('hides a provider the organization has as a built-in', () => {
+    const builtIn = template({ id: 'openai', groupId: 'wso2-openai', managedBy: 'wso2' });
+    expect(getHubProvidersToOffer(hub, [builtIn]).map((hubProvider) => hubProvider.name)).toEqual(['vllm']);
   });
 
-  it('matches a versioned template id and a built-in group id', () => {
-    expect(getHubProvidersToOffer(hub, [template({ id: 'vllm-v1-1' })]).map((hubProvider) => hubProvider.name)).toEqual(['openai']);
-    expect(getHubProvidersToOffer(hub, [template({ id: 'my-openai', groupId: 'wso2-openai' })]).map((hubProvider) => hubProvider.name)).toEqual([
-      'vllm',
-    ]);
+  it('never takes a template without a recorded source for a Hub provider, whatever its name', () => {
+    const custom = template({ id: 'vllm', groupId: 'vllm', managedBy: 'organization' });
+    const oldImport = template({ id: 'vllm', groupId: 'vllm', managedBy: 'model-hub' });
+    const notBuiltIn = template({ id: 'openai', groupId: 'wso2-openai', managedBy: 'organization' });
+    expect(getHubProvidersToOffer(hub, [custom, oldImport, notBuiltIn])).toHaveLength(2);
   });
 
   it('offers everything to an organization with no templates', () => {
@@ -170,7 +171,14 @@ describe('importing a Hub provider', () => {
     metadata: { auth: { type: 'apiKey', header: 'Authorization', valuePrefix: 'Bearer ' } },
   } as ProviderTemplate;
   // Platform API names the template after its display name, not the body's id.
-  const created = { ...hubTemplate, id: 'vllm-v1-0', groupId: 'vllm', managedBy: 'model-hub' } as ProviderTemplate;
+  // The list carries the recorded source at the top level.
+  const created = {
+    ...hubTemplate,
+    id: 'vllm-v1-0',
+    groupId: 'vllm',
+    managedBy: 'model-hub',
+    modelHub: { provider: 'vllm', version: '1.0' },
+  } as ProviderTemplate;
   const httpError = (status: number) => Object.assign(new Error('request failed'), { status });
 
   it("never sends 'wso2', which Platform API reserves for its built-ins", () => {
@@ -213,16 +221,26 @@ describe('importing a Hub provider', () => {
     await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(renamed);
   });
 
+  it('passes a 409 to the caller when the template of that name is not this Hub provider', async () => {
+    createProviderTemplate.mockRejectedValue(httpError(409));
+    const custom = { id: 'vllm', groupId: 'vllm', displayName: 'vLLM', version: 'v1.0', managedBy: 'organization' } as ProviderTemplate;
+    getProviderTemplates.mockResolvedValue({ list: [custom] });
+    await expect(addHubProviderToOrganization(provider, hubTemplate)).rejects.toMatchObject({ status: 409 });
+  });
+
   it('passes a permission failure (403) to the caller', async () => {
     createProviderTemplate.mockRejectedValue(httpError(403));
     await expect(addHubProviderToOrganization(provider, hubTemplate)).rejects.toMatchObject({ status: 403 });
     expect(getProviderTemplates).not.toHaveBeenCalled();
   });
 
-  it('matches the template Platform API generated from the display name', () => {
-    const azure = toModelHubProvider({ ...vllm, name: 'azure-oai', displayName: 'Azure OpenAI' });
-    const templates = [{ id: 'azure-openai-v1-0', groupId: 'azure-openai', displayName: 'Azure OpenAI', version: 'v1.0' } as ProviderTemplate];
-    expect(findTemplateForHubProvider(azure, templates)?.id).toBe('azure-openai-v1-0');
+  it('finds the latest version of a built-in for its Hub provider', () => {
+    const azure = toModelHubProvider({ ...vllm, name: 'azure-openai', displayName: 'Azure OpenAI' });
+    const templates = [
+      { id: 'azure-openai', groupId: 'wso2-azure-openai', managedBy: 'wso2', displayName: 'Azure OpenAI', version: 'v1.0', isLatest: false },
+      { id: 'azure-openai-v2-0', groupId: 'wso2-azure-openai', managedBy: 'wso2', displayName: 'Azure OpenAI', version: 'v2.0', isLatest: true },
+    ] as ProviderTemplate[];
+    expect(findTemplateForHubProvider(azure, templates)?.id).toBe('azure-openai-v2-0');
     expect(getHubProvidersToOffer([azure], templates)).toEqual([]);
   });
 });
@@ -239,6 +257,12 @@ describe('hubImportErrorMessage', () => {
 
   it('explains a permission failure', () => {
     expect(getHubImportErrorMessage(apiError(403, 'FORBIDDEN'))).toBe('You do not have permission to add provider templates.');
+  });
+
+  it('explains a name clash with a template that is not from the Hub', () => {
+    expect(getHubImportErrorMessage(apiError(409, 'CONFLICT'))).toBe(
+      'A provider template with this name already exists. Rename that template, then add this provider again.'
+    );
   });
 
   it('keeps other failures generic', () => {

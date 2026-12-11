@@ -23,7 +23,15 @@ import type { ModelHubProvider } from '../../../../../apis/modelHubApis';
 import type { ProviderTemplate, ProviderTemplatesResponse } from '../../../../../utils/types';
 import ProviderTemplateSelector from './ProviderTemplateSelector';
 
-const openaiTemplate = { id: 'openai', displayName: 'OpenAI', version: 'v1.0', isLatest: true } as ProviderTemplate;
+// The built-in OpenAI template, as Platform API lists it.
+const openaiTemplate = {
+  id: 'openai',
+  groupId: 'wso2-openai',
+  managedBy: 'wso2',
+  displayName: 'OpenAI',
+  version: 'v1.0',
+  isLatest: true,
+} as ProviderTemplate;
 const templates: ProviderTemplatesResponse = {
   count: 1,
   list: [openaiTemplate],
