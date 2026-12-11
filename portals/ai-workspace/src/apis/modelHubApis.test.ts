@@ -147,6 +147,17 @@ describe('hubProvidersToOffer', () => {
   it('offers everything to an organization with no templates', () => {
     expect(getHubProvidersToOffer(hub, [])).toHaveLength(2);
   });
+
+  it('matches an imported template by the Hub provider it recorded, not by its name', () => {
+    // Named like openai, but imported from the vLLM entry.
+    const imported = template({ id: 'openai', modelHub: { provider: 'vllm', version: '1.0' } });
+    expect(getHubProvidersToOffer(hub, [imported]).map((hubProvider) => hubProvider.name)).toEqual(['openai']);
+  });
+
+  it('reads the recorded provider from metadata too, as a single template read carries it', () => {
+    const imported = template({ id: 'my-template', metadata: { modelHub: { provider: 'vllm', version: '1.0' } } });
+    expect(getHubProvidersToOffer(hub, [imported]).map((hubProvider) => hubProvider.name)).toEqual(['openai']);
+  });
 });
 
 describe('importing a Hub provider', () => {
@@ -163,13 +174,21 @@ describe('importing a Hub provider', () => {
   const httpError = (status: number) => Object.assign(new Error('request failed'), { status });
 
   it("never sends 'wso2', which Platform API reserves for its built-ins", () => {
-    expect(toImportBody(hubTemplate).managedBy).toBe('model-hub');
+    expect(toImportBody(hubTemplate, provider).managedBy).toBe('model-hub');
   });
 
   it('imports a self-hosted template without an endpoint, keeping its metadata', () => {
-    const body = toImportBody(hubTemplate);
+    const body = toImportBody(hubTemplate, provider);
     expect(body.metadata?.endpointUrl).toBeUndefined();
     expect(body.metadata?.auth?.header).toBe('Authorization');
+  });
+
+  it('records the Hub provider version the template came from', () => {
+    expect(toImportBody(hubTemplate, provider).metadata?.modelHub).toEqual({ provider: 'vllm', version: '1.0' });
+    // A template with no metadata at all still gets the record.
+    expect(toImportBody({ ...hubTemplate, metadata: undefined }, provider).metadata).toEqual({
+      modelHub: { provider: 'vllm', version: '1.0' },
+    });
   });
 
   it('creates the template and returns what Platform API stored', async () => {
@@ -177,7 +196,7 @@ describe('importing a Hub provider', () => {
     await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(created);
     const [body, base] = createProviderTemplate.mock.calls[0];
     expect(base).toBe('/cp');
-    expect(body).toMatchObject({ managedBy: 'model-hub' });
+    expect(body).toMatchObject({ managedBy: 'model-hub', metadata: { modelHub: { provider: 'vllm', version: '1.0' } } });
     expect(body.metadata?.endpointUrl).toBeUndefined();
   });
 
@@ -185,6 +204,13 @@ describe('importing a Hub provider', () => {
     createProviderTemplate.mockRejectedValue(httpError(409));
     getProviderTemplates.mockResolvedValue({ list: [{ id: 'openai', displayName: 'OpenAI', version: 'v1.0' }, created] });
     await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(created);
+  });
+
+  it('finds the existing import by its recorded provider after a 409', async () => {
+    createProviderTemplate.mockRejectedValue(httpError(409));
+    const renamed = { id: 'my-local-llm', groupId: 'my-local-llm', displayName: 'My Local LLM', version: 'v1.0', modelHub: { provider: 'vllm', version: '1.0' } } as ProviderTemplate;
+    getProviderTemplates.mockResolvedValue({ list: [{ id: 'vllm', displayName: 'vllm', version: 'v1.0', modelHub: { provider: 'other', version: '1.0' } }, renamed] });
+    await expect(addHubProviderToOrganization(provider, hubTemplate)).resolves.toBe(renamed);
   });
 
   it('passes a permission failure (403) to the caller', async () => {
