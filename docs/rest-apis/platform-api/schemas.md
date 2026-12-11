@@ -2985,7 +2985,11 @@ Authentication configuration for upstream endpoints
     "valuePrefix": "Bearer "
   },
   "logoUrl": "https://cdn.example.com/logos/openai.svg",
-  "openapiSpecUrl": "https://api.openai.com/openapi.json"
+  "openapiSpecUrl": "https://api.openai.com/openapi.json",
+  "modelHub": {
+    "provider": "gemini",
+    "version": "1.0"
+  }
 }
 
 ```
@@ -2998,6 +3002,32 @@ Authentication configuration for upstream endpoints
 |auth|[LLMProviderTemplateAuth](#schemallmprovidertemplateauth)|false|none|none|
 |logoUrl|string(uri)|false|none|URL of the provider logo|
 |openapiSpecUrl|string(uri)|false|none|URL to the OpenAPI specification for the provider|
+|modelHub|[LLMProviderTemplateModelHubSource](#schemallmprovidertemplatemodelhubsource)|false|none|The Model Hub provider version this template was imported from. It is<br>recorded when the template is created and kept on every update.|
+
+## LLMProviderTemplateModelHubSource
+
+<a id="schemallmprovidertemplatemodelhubsource"></a>
+<a id="schema_LLMProviderTemplateModelHubSource"></a>
+<a id="tocSllmprovidertemplatemodelhubsource"></a>
+<a id="tocsllmprovidertemplatemodelhubsource"></a>
+
+```json
+{
+  "provider": "gemini",
+  "version": "1.0"
+}
+
+```
+
+The Model Hub provider version this template was imported from. It is
+recorded when the template is created and kept on every update.
+
+#### Properties
+
+|Name|Type|Required|Restrictions|Description|
+|---|---|---|---|---|
+|provider|string|true|none|The Model Hub provider name|
+|version|string|true|none|The Model Hub provider version, as major.minor or major.minor.patch|
 
 ## LLMProviderTemplateResourceMapping
 
@@ -3336,6 +3366,10 @@ Authentication configuration for upstream endpoints
   "isLatest": true,
   "enabled": true,
   "logoUrl": "https://cdn.example.com/logos/openai.svg",
+  "modelHub": {
+    "provider": "gemini",
+    "version": "1.0"
+  },
   "createdAt": "2025-11-25T10:30:00Z",
   "updatedAt": "2025-11-25T10:30:00Z",
   "readOnly": false
@@ -3357,6 +3391,7 @@ Authentication configuration for upstream endpoints
 |isLatest|boolean|false|none|Whether this is the latest version of the template.|
 |enabled|boolean|false|none|Whether this version is offered when creating providers.|
 |logoUrl|string(uri)|false|none|URL of the provider logo|
+|modelHub|[LLMProviderTemplateModelHubSource](#schemallmprovidertemplatemodelhubsource)|false|none|The Model Hub provider version this template was imported from. It is<br>recorded when the template is created and kept on every update.|
 |createdAt|string(date-time)|false|none|none|
 |updatedAt|string(date-time)|false|none|none|
 |readOnly|boolean|false|none|True when the artifact originated from a data-plane gateway (origin gateway_api) and is read-only in the control plane.|

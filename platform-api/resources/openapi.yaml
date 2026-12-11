@@ -13647,6 +13647,30 @@ components:
           format: uri
           description: URL to the OpenAPI specification for the provider
           example: https://api.openai.com/openapi.json
+        modelHub:
+          $ref: '#/components/schemas/LLMProviderTemplateModelHubSource'
+
+    LLMProviderTemplateModelHubSource:
+      type: object
+      description: |
+        The Model Hub provider version this template was imported from. It is
+        recorded when the template is created and kept on every update.
+      required:
+        - provider
+        - version
+      properties:
+        provider:
+          type: string
+          description: The Model Hub provider name
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          maxLength: 64
+          example: gemini
+        version:
+          type: string
+          description: The Model Hub provider version, as major.minor or major.minor.patch
+          pattern: '^\d+\.\d+(\.\d+)?$'
+          maxLength: 50
+          example: "1.0"
 
     LLMProviderTemplateResourceMapping:
       type: object
@@ -13976,6 +14000,8 @@ components:
           format: uri
           description: URL of the provider logo
           example: https://cdn.example.com/logos/openai.svg
+        modelHub:
+          $ref: '#/components/schemas/LLMProviderTemplateModelHubSource'
         createdAt:
           type: string
           format: date-time

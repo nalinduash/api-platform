@@ -275,6 +275,9 @@ func (s *LLMProviderTemplateService) Create(orgUUID, createdBy string, req *api.
 	if req.Metadata == nil {
 		return nil, apperror.ValidationFailed.New("The metadata field is required.")
 	}
+	if err := validateTemplateModelHub(req.Metadata); err != nil {
+		return nil, err
+	}
 	// endpointUrl is only the default a new provider starts from, so a template
 	// may leave it out (a self-hosted server, as the AWS Bedrock built-in does);
 	// each provider then gives its own URL.
@@ -470,6 +473,7 @@ func (s *LLMProviderTemplateService) Update(orgUUID, handle, updatedBy string, r
 		return nil, err
 	}
 	m.ResourceMappings = resourceMappings
+	m.Metadata = keepTemplateModelHub(m.Metadata, existing.Metadata)
 
 	// A DP-originated (gateway_api) template is read-only in the control plane for
 	// changes to the gateway-deployed spec: displayName, managedBy, the token-extraction
@@ -594,6 +598,9 @@ func (s *LLMProviderTemplateService) CreateVersion(orgUUID, groupID, createdBy s
 	version, ok := normalizeTemplateVersion(req.Version)
 	if !ok || !templateVersionCreatable(version) {
 		return nil, apperror.ValidationFailed.New("The version must match the v<major>.<minor> pattern starting from v1.0 (e.g. v1.0).")
+	}
+	if err := validateTemplateModelHub(req.Metadata); err != nil {
+		return nil, err
 	}
 	// Apply server.network_security.access_control to the URLs in the request
 	// (see CheckRequestURLs).
@@ -3140,8 +3147,10 @@ func templateListItem(t *model.LLMProviderTemplate) api.LLMProviderTemplateListI
 	isLatest := t.IsLatest
 	enabled := t.Enabled
 	var logoURL string
+	var modelHub *api.LLMProviderTemplateModelHubSource
 	if t.Metadata != nil {
 		logoURL = t.Metadata.LogoURL
+		modelHub = mapTemplateModelHubModelToAPI(t.Metadata.ModelHub)
 	}
 	return api.LLMProviderTemplateListItem{
 		Id:          &id,
@@ -3154,6 +3163,7 @@ func templateListItem(t *model.LLMProviderTemplate) api.LLMProviderTemplateListI
 		IsLatest:    &isLatest,
 		Enabled:     &enabled,
 		LogoUrl:     utils.StringPtrIfNotEmpty(logoURL),
+		ModelHub:    modelHub,
 		ReadOnly:    utils.BoolPtr(t.Origin == constants.OriginDP),
 		CreatedAt:   utils.TimePtr(t.CreatedAt),
 		UpdatedAt:   utils.TimePtr(t.UpdatedAt),
@@ -3302,10 +3312,51 @@ func mapTemplateMetadataAPI(in *api.LLMProviderTemplateMetadata) *model.LLMProvi
 		LogoURL:        strings.TrimSpace(utils.ValueOrEmpty(in.LogoUrl)),
 		OpenapiSpecURL: strings.TrimSpace(utils.ValueOrEmpty(in.OpenapiSpecUrl)),
 	}
-	if out.EndpointURL == "" && out.LogoURL == "" && out.Auth == nil && out.OpenapiSpecURL == "" {
+	if in.ModelHub != nil {
+		out.ModelHub = &model.LLMProviderTemplateModelHubSource{Provider: in.ModelHub.Provider, Version: in.ModelHub.Version}
+	}
+	if out.EndpointURL == "" && out.LogoURL == "" && out.Auth == nil && out.OpenapiSpecURL == "" && out.ModelHub == nil {
 		return nil
 	}
 	return out
+}
+
+var (
+	modelHubProviderPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	modelHubVersionPattern  = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
+)
+
+// validateTemplateModelHub checks metadata.modelHub, the Model Hub provider
+// version a template is imported from. It is optional.
+func validateTemplateModelHub(in *api.LLMProviderTemplateMetadata) error {
+	if in == nil || in.ModelHub == nil {
+		return nil
+	}
+	if len(in.ModelHub.Provider) > 64 || !modelHubProviderPattern.MatchString(in.ModelHub.Provider) {
+		return apperror.ValidationFailed.New("The metadata modelHub provider must be a Model Hub provider name: lower case letters, digits and hyphens.")
+	}
+	if len(in.ModelHub.Version) > 50 || !modelHubVersionPattern.MatchString(in.ModelHub.Version) {
+		return apperror.ValidationFailed.New("The metadata modelHub version must match major.minor or major.minor.patch (e.g. 1.0).")
+	}
+	return nil
+}
+
+// keepTemplateModelHub gives updated the Model Hub source of existing. Where a
+// template came from does not change when it is edited, so an update never
+// sets, changes or clears it.
+func keepTemplateModelHub(updated, existing *model.LLMProviderTemplateMetadata) *model.LLMProviderTemplateMetadata {
+	var source *model.LLMProviderTemplateModelHubSource
+	if existing != nil {
+		source = existing.ModelHub
+	}
+	if updated == nil {
+		if source == nil {
+			return nil
+		}
+		return &model.LLMProviderTemplateMetadata{ModelHub: source}
+	}
+	updated.ModelHub = source
+	return updated
 }
 
 func mapTemplateMetadataModelToAPI(in *model.LLMProviderTemplateMetadata) *api.LLMProviderTemplateMetadata {
@@ -3325,7 +3376,15 @@ func mapTemplateMetadataModelToAPI(in *model.LLMProviderTemplateMetadata) *api.L
 		Auth:           auth,
 		LogoUrl:        utils.StringPtrIfNotEmpty(in.LogoURL),
 		OpenapiSpecUrl: utils.StringPtrIfNotEmpty(in.OpenapiSpecURL),
+		ModelHub:       mapTemplateModelHubModelToAPI(in.ModelHub),
 	}
+}
+
+func mapTemplateModelHubModelToAPI(in *model.LLMProviderTemplateModelHubSource) *api.LLMProviderTemplateModelHubSource {
+	if in == nil {
+		return nil
+	}
+	return &api.LLMProviderTemplateModelHubSource{Provider: in.Provider, Version: in.Version}
 }
 
 func mapExtractionIdentifierModelToAPI(m *model.ExtractionIdentifier) *api.ExtractionIdentifier {

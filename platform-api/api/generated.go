@@ -4451,6 +4451,10 @@ type LLMProviderTemplateListItem struct {
 	// ManagedBy Who manages the template ('wso2' for built-in, otherwise custom-defined).
 	ManagedBy *string `json:"managedBy,omitempty" yaml:"managedBy,omitempty"`
 
+	// ModelHub The Model Hub provider version this template was imported from. It is
+	// recorded when the template is created and kept on every update.
+	ModelHub *LLMProviderTemplateModelHubSource `json:"modelHub,omitempty" yaml:"modelHub,omitempty"`
+
 	// ReadOnly True when the artifact originated from a data-plane gateway (origin gateway_api) and is read-only in the control plane.
 	ReadOnly  *bool      `json:"readOnly,omitempty" yaml:"readOnly,omitempty"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty" yaml:"updatedAt,omitempty"`
@@ -4476,8 +4480,22 @@ type LLMProviderTemplateMetadata struct {
 	// LogoUrl URL of the provider logo
 	LogoUrl *string `json:"logoUrl,omitempty" yaml:"logoUrl,omitempty"`
 
+	// ModelHub The Model Hub provider version this template was imported from. It is
+	// recorded when the template is created and kept on every update.
+	ModelHub *LLMProviderTemplateModelHubSource `json:"modelHub,omitempty" yaml:"modelHub,omitempty"`
+
 	// OpenapiSpecUrl URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty" yaml:"openapiSpecUrl,omitempty"`
+}
+
+// LLMProviderTemplateModelHubSource The Model Hub provider version this template was imported from. It is
+// recorded when the template is created and kept on every update.
+type LLMProviderTemplateModelHubSource struct {
+	// Provider The Model Hub provider name
+	Provider string `json:"provider" yaml:"provider"`
+
+	// Version The Model Hub provider version, as major.minor or major.minor.patch
+	Version string `json:"version" yaml:"version"`
 }
 
 // LLMProviderTemplateResourceMapping defines model for LLMProviderTemplateResourceMapping.

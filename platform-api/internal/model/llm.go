@@ -138,6 +138,14 @@ type LLMProviderTemplateMetadata struct {
 	Auth           *LLMProviderTemplateAuth `json:"auth,omitempty" db:"-"`
 	LogoURL        string                   `json:"logoUrl,omitempty" db:"-"`
 	OpenapiSpecURL string                   `json:"openapiSpecUrl,omitempty" db:"-"`
+	// ModelHub is the Model Hub provider version the template was imported from.
+	ModelHub *LLMProviderTemplateModelHubSource `json:"modelHub,omitempty" db:"-"`
+}
+
+// LLMProviderTemplateModelHubSource names a Model Hub provider version.
+type LLMProviderTemplateModelHubSource struct {
+	Provider string `json:"provider"`
+	Version  string `json:"version"`
 }
 
 type LLMProviderTemplateExtractionFields struct {
