@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/storage"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/templateengine"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/xds"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -673,6 +674,8 @@ type LLMTemplateParams struct {
 	CorrelationID string
 	Logger        *slog.Logger
 	Actor         string
+	// FromControlPlane marks a template the control plane sent, so it is not pushed back.
+	FromControlPlane bool
 }
 
 // normalizeTemplateDefaults fills in default values for GroupId, Version, and ManagedBy if they are missing or empty.
@@ -760,7 +763,9 @@ func (s *LLMDeploymentService) CreateLLMProviderTemplate(params LLMTemplateParam
 	s.publishLLMTemplateEvent("CREATE", stored.UUID, params.CorrelationID, params.Logger)
 	s.auditService.Record("CREATE", stored.UUID, stored.GetHandle(), "llm_provider_template", audit.OutcomeSucceeded, params.Actor, params.CorrelationID)
 
-	s.pushTemplateToControlPlane(stored, params.Logger)
+	if !params.FromControlPlane {
+		s.pushTemplateToControlPlane(stored, params.Logger)
+	}
 
 	return stored, nil
 }
@@ -979,9 +984,40 @@ func (s *LLMDeploymentService) UpdateLLMProviderTemplate(handle string, params L
 	s.publishLLMTemplateEvent("UPDATE", updated.UUID, params.CorrelationID, params.Logger)
 	s.auditService.Record("UPDATE", updated.UUID, updated.GetHandle(), "llm_provider_template", audit.OutcomeSucceeded, params.Actor, params.CorrelationID)
 
-	s.pushTemplateToControlPlane(updated, params.Logger)
+	if !params.FromControlPlane {
+		s.pushTemplateToControlPlane(updated, params.Logger)
+	}
 
 	return updated, nil
+}
+
+// ApplyControlPlaneTemplate creates or updates a template the control plane sent with an
+// LLM provider deployment. A built-in template is never replaced.
+func (s *LLMDeploymentService) ApplyControlPlaneTemplate(spec []byte, correlationID string, logger *slog.Logger) error {
+	var head struct {
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(spec, &head); err != nil {
+		return fmt.Errorf("%w: failed to parse template: %v", ErrLLMTemplateValidation, err)
+	}
+	params := LLMTemplateParams{Spec: spec, ContentType: "application/yaml", CorrelationID: correlationID,
+		Logger: logger, FromControlPlane: true}
+
+	existing, err := s.GetLLMProviderTemplateByHandle(head.Metadata.Name)
+	if err != nil {
+		if !storage.IsNotFoundError(err) {
+			return fmt.Errorf("failed to get LLM provider template '%s': %w", head.Metadata.Name, err)
+		}
+		_, err = s.CreateLLMProviderTemplate(params)
+		return err
+	}
+	if existing.GetManagedBy() == models.BuiltInTemplateManagedBy {
+		return nil
+	}
+	_, err = s.UpdateLLMProviderTemplate(head.Metadata.Name, params)
+	return err
 }
 
 // DeleteLLMProviderTemplate deletes a template by name

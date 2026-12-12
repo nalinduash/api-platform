@@ -2625,8 +2625,8 @@ func (c *Client) handleLLMProviderDeployedEvent(event map[string]interface{}) {
 		return
 	}
 
-	// Extract YAML from ZIP
-	yamlData, err := c.apiUtilsService.ExtractYAMLFromZip(zipData)
+	// Extract YAML from ZIP: the provider first, then any custom template it uses
+	yamlFiles, err := c.apiUtilsService.ExtractYAMLFilesFromZip(zipData)
 	if err != nil {
 		c.logger.Error("Failed to extract YAML from LLM provider ZIP",
 			slog.String("provider_id", providerID),
@@ -2645,6 +2645,20 @@ func (c *Client) handleLLMProviderDeployedEvent(event map[string]interface{}) {
 		c.sendDeploymentAck(deployedEvent.Payload.DeploymentID, providerID, "llmprovider", "deploy", "failed",
 			deployedEvent.Payload.PerformedAt, "GATEWAY_PROCESSING_ERROR")
 		return
+	}
+
+	// The provider resolves its template by handle, so the template must exist first.
+	yamlData := yamlFiles[0]
+	for _, templateData := range yamlFiles[1:] {
+		if err := c.llmDeploymentService.ApplyControlPlaneTemplate(templateData, deployedEvent.CorrelationID, c.logger); err != nil {
+			c.logger.Error("Failed to apply LLM provider template from control plane",
+				slog.String("provider_id", providerID),
+				slog.Any("error", err),
+			)
+			c.sendDeploymentAck(deployedEvent.Payload.DeploymentID, providerID, "llmprovider", "deploy", "failed",
+				deployedEvent.Payload.PerformedAt, deployFailureCode(err))
+			return
+		}
 	}
 
 	// Ensure any {{ secret "handle" }} references in the YAML are in local

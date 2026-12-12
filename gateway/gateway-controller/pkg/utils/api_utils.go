@@ -534,7 +534,16 @@ const maxZipDecompressionRatio = 100
 
 // ExtractYAMLFromZip extracts the API definition YAML from the zip file
 func (s *APIUtilsService) ExtractYAMLFromZip(zipData []byte) ([]byte, error) {
-	// Create a reader from the zip data
+	files, err := s.ExtractYAMLFilesFromZip(zipData)
+	if err != nil {
+		return nil, err
+	}
+	return files[0], nil
+}
+
+// ExtractYAMLFilesFromZip returns every YAML file in a zip, in archive order.
+// An LLM provider zip can carry the provider's custom template next to the provider.
+func (s *APIUtilsService) ExtractYAMLFilesFromZip(zipData []byte) ([][]byte, error) {
 	zipReader, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create zip reader: %w", err)
@@ -542,55 +551,69 @@ func (s *APIUtilsService) ExtractYAMLFromZip(zipData []byte) ([]byte, error) {
 	if len(zipReader.File) > maxZipEntries {
 		return nil, fmt.Errorf("archive contains too many entries")
 	}
-
 	// The archive itself is bounded by the response-size ceiling, but a small
-	// archive can inflate to far more than that; bound the decompressed entry
+	// archive can inflate to far more than that; bound each decompressed entry
 	// by the same ceiling.
 	maxEntryBytes := s.config.MaxResponseBytes
 	if maxEntryBytes <= 0 {
 		maxEntryBytes = defaultMaxResponseBytes
 	}
 
-	// Look for YAML files in the zip
+	var files [][]byte
 	for _, file := range zipReader.File {
-		// Check for common API definition file names
-		if filepath.Ext(file.Name) == ".yaml" || filepath.Ext(file.Name) == ".yml" {
-			s.logger.Info("Found YAML file in zip",
-				slog.String("filename", file.Name),
-			)
-
-			if file.UncompressedSize64 > uint64(maxEntryBytes) {
-				return nil, fmt.Errorf("file %s exceeds maximum allowed size", file.Name)
-			}
-
-			// Open the file
-			rc, err := file.Open()
-			if err != nil {
-				return nil, fmt.Errorf("failed to open file %s: %w", file.Name, err)
-			}
-			defer rc.Close()
-
-			// Read the content. The declared size above is attacker-supplied
-			// header data, so the read itself is bounded too — by the response-size
-			// ceiling and by a ratio guard on this entry's own compressed size, so a
-			// small, highly-compressed entry cannot force a large read either.
-			readLimit := maxEntryBytes
-			if ratioCap := int64(file.CompressedSize64) * maxZipDecompressionRatio; ratioCap > 0 && ratioCap < readLimit {
-				readLimit = ratioCap
-			}
-			yamlData, err := io.ReadAll(io.LimitReader(rc, readLimit+1))
-			if err != nil {
-				return nil, fmt.Errorf("failed to read file %s: %w", file.Name, err)
-			}
-			if int64(len(yamlData)) > readLimit {
-				return nil, fmt.Errorf("file %s exceeds maximum allowed size", file.Name)
-			}
-
-			return yamlData, nil
+		if !isYAMLFile(file.Name) {
+			continue
 		}
+		data, err := s.readZipYAMLEntry(file, maxEntryBytes)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, data)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no YAML file found in zip archive")
+	}
+	return files, nil
+}
+
+func isYAMLFile(name string) bool {
+	return filepath.Ext(name) == ".yaml" || filepath.Ext(name) == ".yml"
+}
+
+// readZipYAMLEntry reads one zip entry, bounded against oversized or zip-bomb entries.
+func (s *APIUtilsService) readZipYAMLEntry(file *zip.File, maxEntryBytes int64) ([]byte, error) {
+	s.logger.Info("Found YAML file in zip",
+		slog.String("filename", file.Name),
+	)
+
+	if file.UncompressedSize64 > uint64(maxEntryBytes) {
+		return nil, fmt.Errorf("file %s exceeds maximum allowed size", file.Name)
 	}
 
-	return nil, fmt.Errorf("no YAML file found in zip archive")
+	// Open the file
+	rc, err := file.Open()
+	if err != nil {
+		return nil, fmt.Errorf("failed to open file %s: %w", file.Name, err)
+	}
+	defer rc.Close()
+
+	// Read the content. The declared size above is attacker-supplied
+	// header data, so the read itself is bounded too — by the response-size
+	// ceiling and by a ratio guard on this entry's own compressed size, so a
+	// small, highly-compressed entry cannot force a large read either.
+	readLimit := maxEntryBytes
+	if ratioCap := int64(file.CompressedSize64) * maxZipDecompressionRatio; ratioCap > 0 && ratioCap < readLimit {
+		readLimit = ratioCap
+	}
+	yamlData, err := io.ReadAll(io.LimitReader(rc, readLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read file %s: %w", file.Name, err)
+	}
+	if int64(len(yamlData)) > readLimit {
+		return nil, fmt.Errorf("file %s exceeds maximum allowed size", file.Name)
+	}
+
+	return yamlData, nil
 }
 
 // CreateAPIFromYAML creates an API configuration from YAML data using the deployment service

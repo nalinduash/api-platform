@@ -31,6 +31,9 @@ const DefaultTemplateVersion = "v1.0"
 // DefaultTemplateManagedBy is used when a template does not declare managedBy.
 const DefaultTemplateManagedBy = "organization"
 
+// BuiltInTemplateManagedBy marks a template shipped with the gateway.
+const BuiltInTemplateManagedBy = "wso2"
+
 // StoredLLMProviderTemplate represents the LLM provider template stored in the database and in-memory
 type StoredLLMProviderTemplate struct {
 	UUID          string                  `json:"uuid"`
