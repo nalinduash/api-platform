@@ -588,7 +588,7 @@ func TestCreateBatchDeploymentTarGz_AgentProxyUsesAgentPrefix(t *testing.T) {
 	data, err := CreateBatchDeploymentTarGz(map[string]*model.DeploymentContent{
 		"dep-1": {DeploymentID: "dep-1", ArtifactID: "art-1", Type: constants.AgentProxy, Content: []byte("kind: Agent\n")},
 		"dep-2": {DeploymentID: "dep-2", ArtifactID: "art-2", Type: constants.MCPProxy, Content: []byte("kind: Mcp\n")},
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	gz, err := gzip.NewReader(bytes.NewReader(data))

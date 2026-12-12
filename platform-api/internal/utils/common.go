@@ -62,6 +62,23 @@ func addFileToZip(zipWriter *zip.Writer, fileName string, content []byte) error 
 	return nil
 }
 
+// addFileToTar writes a single file to the tar writer.
+func addFileToTar(tarWriter *tar.Writer, fileName string, content []byte) error {
+	hdr := &tar.Header{
+		Name:    fileName,
+		Mode:    0644,
+		Size:    int64(len(content)),
+		ModTime: time.Now(),
+	}
+	if err := tarWriter.WriteHeader(hdr); err != nil {
+		return fmt.Errorf("failed to write tar header for %s: %w", fileName, err)
+	}
+	if _, err := tarWriter.Write(content); err != nil {
+		return fmt.Errorf("failed to write tar content for %s: %w", fileName, err)
+	}
+	return nil
+}
+
 // CreateAPIYamlZip creates a ZIP file containing API YAML files
 func CreateAPIYamlZip(apiYamlMap map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
@@ -140,9 +157,13 @@ func CreateLLMProxyYamlZip(proxyYamlMap map[string]string) ([]byte, error) {
 //	└── dep-111/
 //	    └── llm-proxy-{artifactID}.yaml
 //
+// Custom LLM provider templates the providers use go in their own directory each,
+// llm-provider-template-{handle}/template.yaml (keyed by handle in templateYamlMap).
+// Older gateways read it as a deployment nobody asked for and ignore it.
+//
 // TAR.GZ is used here (over ZIP) because gzip compresses the entire stream as one unit,
 // exploiting the high structural similarity across YAML files in a batch.
-func CreateBatchDeploymentTarGz(deploymentContentMap map[string]*model.DeploymentContent) ([]byte, error) {
+func CreateBatchDeploymentTarGz(deploymentContentMap map[string]*model.DeploymentContent, templateYamlMap map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
 	gzWriter, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
 	if err != nil {
@@ -165,17 +186,14 @@ func CreateBatchDeploymentTarGz(deploymentContentMap map[string]*model.Deploymen
 			prefix = "api"
 		}
 		fileName := fmt.Sprintf("%s/%s-%s.yaml", deploymentID, prefix, dc.ArtifactID)
-		hdr := &tar.Header{
-			Name:    fileName,
-			Mode:    0644,
-			Size:    int64(len(dc.Content)),
-			ModTime: time.Now(),
+		if err := addFileToTar(tarWriter, fileName, dc.Content); err != nil {
+			return nil, err
 		}
-		if err := tarWriter.WriteHeader(hdr); err != nil {
-			return nil, fmt.Errorf("failed to write tar header for %s: %w", fileName, err)
-		}
-		if _, err := tarWriter.Write(dc.Content); err != nil {
-			return nil, fmt.Errorf("failed to write tar content for %s: %w", fileName, err)
+	}
+	for handle, yamlContent := range templateYamlMap {
+		fileName := fmt.Sprintf("llm-provider-template-%s/template.yaml", handle)
+		if err := addFileToTar(tarWriter, fileName, []byte(yamlContent)); err != nil {
+			return nil, err
 		}
 	}
 

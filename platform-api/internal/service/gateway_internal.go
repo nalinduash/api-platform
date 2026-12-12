@@ -139,6 +139,25 @@ func (s *GatewayInternalAPIService) GetCustomTemplateForLLMProvider(providerYaml
 	return map[string]string{handle: string(content)}, nil
 }
 
+// GetCustomTemplatesForBatch returns the custom templates the LLM providers in a sync
+// batch use, keyed by handle, so the gateway can create them before the providers.
+func (s *GatewayInternalAPIService) GetCustomTemplatesForBatch(contentMap map[string]*model.DeploymentContent, orgID string) (map[string]string, error) {
+	templates := map[string]string{}
+	for _, dc := range contentMap {
+		if dc.Type != constants.LLMProvider {
+			continue
+		}
+		found, err := s.GetCustomTemplateForLLMProvider(string(dc.Content), orgID)
+		if err != nil {
+			return nil, fmt.Errorf("deployment %s: %w", dc.DeploymentID, err)
+		}
+		for handle, content := range found {
+			templates[handle] = content
+		}
+	}
+	return templates, nil
+}
+
 // GetSecretsByGateway returns secrets referenced by artifacts deployed on this gateway.
 // Handles are sourced from artifact_secret_refs (gateway_id rows, maintained at deploy time) so no
 // config blob JOIN or application-level regex is needed here.

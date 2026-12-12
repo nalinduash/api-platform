@@ -442,8 +442,17 @@ func (h *GatewayInternalAPIHandler) BatchFetchDeployments(w http.ResponseWriter,
 		return
 	}
 
+	// Custom templates travel with the providers: the gateway cannot deploy without them.
+	templates, err := h.gatewayInternalService.GetCustomTemplatesForBatch(contentMap, orgID)
+	if err != nil {
+		h.slogger.Error("Failed to get LLM provider templates for batch", "gatewayID", gatewayID, "error", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, dto.NewInternalErrorResponse(500, "Internal Server Error",
+			"Failed to create deployment package"))
+		return
+	}
+
 	// Create TAR.GZ archive from deployment content
-	tarGzData, err := utils.CreateBatchDeploymentTarGz(contentMap)
+	tarGzData, err := utils.CreateBatchDeploymentTarGz(contentMap, templates)
 	if err != nil {
 		h.slogger.Error("Failed to create batch TAR.GZ archive", "gatewayID", gatewayID, "error", err)
 		httputil.WriteJSON(w, http.StatusInternalServerError, dto.NewInternalErrorResponse(500, "Internal Server Error",
