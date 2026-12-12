@@ -285,8 +285,17 @@ func (h *GatewayInternalAPIHandler) GetLLMProvider(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// A custom template travels with the provider: the gateway cannot deploy without it.
+	templates, err := h.gatewayInternalService.GetCustomTemplateForLLMProvider(provider[providerID], orgID)
+	if err != nil {
+		h.slogger.Error("Failed to get LLM provider template", "providerID", providerID, "error", err)
+		httputil.WriteJSON(w, http.StatusInternalServerError, dto.NewInternalErrorResponse(500, "Internal Server Error",
+			"Failed to create LLM provider package"))
+		return
+	}
+
 	// Create ZIP file from LLM provider YAML file
-	zipData, err := utils.CreateLLMProviderYamlZip(provider)
+	zipData, err := utils.CreateLLMProviderYamlZip(provider, templates)
 	if err != nil {
 		h.slogger.Error("Failed to create ZIP file", "providerID", providerID, "error", err)
 		httputil.WriteJSON(w, http.StatusInternalServerError, dto.NewInternalErrorResponse(500, "Internal Server Error",

@@ -25,11 +25,13 @@ import (
 
 	"github.com/wso2/api-platform/platform-api/config"
 	"github.com/wso2/api-platform/platform-api/internal/apperror"
+	"github.com/wso2/api-platform/platform-api/internal/constants"
 	"github.com/wso2/api-platform/platform-api/internal/dto"
 	"github.com/wso2/api-platform/platform-api/internal/gatewaytranslator"
 	"github.com/wso2/api-platform/platform-api/internal/model"
 	"github.com/wso2/api-platform/platform-api/internal/repository"
 	"github.com/wso2/api-platform/platform-api/internal/utils"
+	"gopkg.in/yaml.v3"
 )
 
 // GatewayInternalAPIService handles internal gateway API operations
@@ -51,6 +53,7 @@ type GatewayInternalAPIService struct {
 	apiKeyRepo           repository.APIKeyRepository
 	artifactRepo         repository.ArtifactRepository
 	secretRepo           repository.SecretRepository
+	templateRepo         repository.LLMProviderTemplateRepository
 	secretService        *SecretService // nil until SetSecretService; renders placeholders for gateways that cannot
 	apiUtil              *utils.APIUtil
 	cfg                  *config.Server
@@ -99,6 +102,41 @@ func (s *GatewayInternalAPIService) SetEventArtifactRepos(
 ) {
 	s.websubAPIRepo = websubRepo
 	s.webbrokerAPIRepo = webbrokerRepo
+}
+
+// SetLLMProviderTemplateRepo injects the template repository used to ship custom
+// templates with LLM provider deployments.
+func (s *GatewayInternalAPIService) SetLLMProviderTemplateRepo(templateRepo repository.LLMProviderTemplateRepository) {
+	s.templateRepo = templateRepo
+}
+
+// GetCustomTemplateForLLMProvider returns the YAML of the template a deployed provider
+// uses, keyed by its handle, so the gateway can create it before the provider.
+// Built-in templates are left out: every gateway already ships them.
+func (s *GatewayInternalAPIService) GetCustomTemplateForLLMProvider(providerYaml, orgID string) (map[string]string, error) {
+	if s.templateRepo == nil {
+		return nil, nil
+	}
+	var doc dto.LLMProviderDeploymentYAML
+	if err := yaml.Unmarshal([]byte(providerYaml), &doc); err != nil {
+		return nil, fmt.Errorf("failed to parse LLM provider deployment: %w", err)
+	}
+	handle := doc.Spec.Template
+	if handle == "" {
+		return nil, nil
+	}
+	tpl, err := s.templateRepo.GetByID(handle, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get LLM provider template: %w", err)
+	}
+	if tpl == nil || tpl.ManagedBy == constants.TemplateManagedByWSO2 {
+		return nil, nil
+	}
+	content, err := utils.MarshalLLMProviderTemplateYAML(tpl)
+	if err != nil {
+		return nil, fmt.Errorf("failed to render LLM provider template: %w", err)
+	}
+	return map[string]string{handle: string(content)}, nil
 }
 
 // GetSecretsByGateway returns secrets referenced by artifacts deployed on this gateway.

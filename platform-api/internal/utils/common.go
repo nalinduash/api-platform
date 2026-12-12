@@ -81,13 +81,21 @@ func CreateAPIYamlZip(apiYamlMap map[string]string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// CreateLLMProviderYamlZip creates a ZIP file containing LLM provider YAML files
-func CreateLLMProviderYamlZip(providerYamlMap map[string]string) ([]byte, error) {
+// CreateLLMProviderYamlZip creates a ZIP file containing LLM provider YAML files,
+// followed by the YAML of any templates they need (keyed by template handle).
+// Providers come first: gateways that read only the first YAML file still get the provider.
+func CreateLLMProviderYamlZip(providerYamlMap, templateYamlMap map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
 	zipWriter := zip.NewWriter(&buf)
 
 	for providerID, yamlContent := range providerYamlMap {
 		fileName := fmt.Sprintf("llm-provider-%s.yaml", providerID)
+		if err := addFileToZip(zipWriter, fileName, []byte(yamlContent)); err != nil {
+			return nil, err
+		}
+	}
+	for handle, yamlContent := range templateYamlMap {
+		fileName := fmt.Sprintf("llm-provider-template-%s.yaml", handle)
 		if err := addFileToZip(zipWriter, fileName, []byte(yamlContent)); err != nil {
 			return nil, err
 		}

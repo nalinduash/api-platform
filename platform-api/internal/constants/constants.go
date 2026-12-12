@@ -270,6 +270,9 @@ const (
 
 const TemplateManagedByOrganization = "organization"
 
+// TemplateManagedByWSO2 marks a built-in template, which every gateway already ships.
+const TemplateManagedByWSO2 = "wso2"
+
 // ReservedTemplateGroupIDPrefix is the group_id namespace reserved for WSO2-shipped
 // built-in templates. Custom templates created via the REST API must not use it; a
 // generated group_id that falls in this namespace is rewritten with the "x" prefix
