@@ -245,3 +245,45 @@ func mapTemplateResourceMapping(in *llmProviderTemplateResourceMappingYAML) (*mo
 		},
 	}, nil
 }
+
+// MarshalLLMProviderTemplateYAML renders a template as the gateway's LlmProviderTemplate
+// resource, so a deployment can carry a template the gateway does not have.
+func MarshalLLMProviderTemplateYAML(t *model.LLMProviderTemplate) ([]byte, error) {
+	var doc llmProviderTemplateYAML
+	doc.APIVersion = "gateway.api-platform.wso2.com/v1"
+	doc.Kind = "LlmProviderTemplate"
+	doc.Metadata.Name = t.ID
+	doc.Spec.GroupID = t.GroupID
+	doc.Spec.DisplayName = t.Name
+	doc.Spec.ManagedBy = t.ManagedBy
+	doc.Spec.Version = t.Version
+	doc.Spec.PromptTokens = toExtractionIdentifierYAML(t.PromptTokens)
+	doc.Spec.CompletionTokens = toExtractionIdentifierYAML(t.CompletionTokens)
+	doc.Spec.TotalTokens = toExtractionIdentifierYAML(t.TotalTokens)
+	doc.Spec.RemainingTokens = toExtractionIdentifierYAML(t.RemainingTokens)
+	doc.Spec.RequestModel = toExtractionIdentifierYAML(t.RequestModel)
+	doc.Spec.ResponseModel = toExtractionIdentifierYAML(t.ResponseModel)
+	if t.ResourceMappings != nil {
+		mappings := &llmProviderTemplateResourceMappingsYAML{}
+		for _, r := range t.ResourceMappings.Resources {
+			mappings.Resources = append(mappings.Resources, llmProviderTemplateResourceMappingYAML{
+				Resource:         r.Resource,
+				PromptTokens:     toExtractionIdentifierYAML(r.PromptTokens),
+				CompletionTokens: toExtractionIdentifierYAML(r.CompletionTokens),
+				TotalTokens:      toExtractionIdentifierYAML(r.TotalTokens),
+				RemainingTokens:  toExtractionIdentifierYAML(r.RemainingTokens),
+				RequestModel:     toExtractionIdentifierYAML(r.RequestModel),
+				ResponseModel:    toExtractionIdentifierYAML(r.ResponseModel),
+			})
+		}
+		doc.Spec.ResourceMappings = mappings
+	}
+	return yaml.Marshal(&doc)
+}
+
+func toExtractionIdentifierYAML(in *model.ExtractionIdentifier) *extractionIdentifierYAML {
+	if in == nil {
+		return nil
+	}
+	return &extractionIdentifierYAML{Location: in.Location, Identifier: in.Identifier}
+}
