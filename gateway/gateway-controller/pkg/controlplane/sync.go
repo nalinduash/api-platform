@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/wso2/api-platform/common/eventhub"
@@ -317,6 +318,9 @@ func (c *Client) processSyncFetchBatch(batch []models.ControlPlaneDeployment, ga
 		return
 	}
 
+	// Custom templates come first: a provider resolves its template by handle.
+	c.applySyncTemplates(yamlMap)
+
 	// Process each deployment in the batch
 	for _, dep := range batch {
 		yamlData, ok := yamlMap[dep.DeploymentID]
@@ -403,6 +407,29 @@ func (c *Client) processSyncFetchBatch(batch []models.ControlPlaneDeployment, ga
 			slog.String("kind", dep.Kind),
 			slog.String("correlation_id", correlationID),
 		)
+	}
+}
+
+// syncTemplateDirPrefix names the batch directories that hold a custom LLM provider
+// template instead of a deployment (llm-provider-template-{handle}/template.yaml).
+const syncTemplateDirPrefix = "llm-provider-template-"
+
+// applySyncTemplates creates or updates the custom templates a sync batch carries.
+// A failed template is logged and skipped; the providers that need it then fail on their own.
+func (c *Client) applySyncTemplates(yamlMap map[string][]byte) {
+	if c.llmDeploymentService == nil {
+		return
+	}
+	for dir, templateData := range yamlMap {
+		if !strings.HasPrefix(dir, syncTemplateDirPrefix) {
+			continue
+		}
+		if err := c.llmDeploymentService.ApplyControlPlaneTemplate(templateData, "", c.logger); err != nil {
+			c.logger.Error("Failed to apply LLM provider template during sync",
+				slog.String("template", strings.TrimPrefix(dir, syncTemplateDirPrefix)),
+				slog.Any("error", err),
+			)
+		}
 	}
 }
 
