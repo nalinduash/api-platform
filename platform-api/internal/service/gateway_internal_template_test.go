@@ -78,3 +78,20 @@ func TestGetCustomTemplateForLLMProvider(t *testing.T) {
 		})
 	}
 }
+
+// Only LLM providers bring templates, and a template two providers share is sent once.
+func TestGetCustomTemplatesForBatch(t *testing.T) {
+	svc := &GatewayInternalAPIService{}
+	svc.SetLLMProviderTemplateRepo(stubTemplateRepo{tpl: &model.LLMProviderTemplate{ID: "llama-v1-0", Name: "Llama", ManagedBy: "organization"}})
+	got, err := svc.GetCustomTemplatesForBatch(map[string]*model.DeploymentContent{
+		"dep-1": {DeploymentID: "dep-1", Type: "LlmProvider", Content: []byte(providerWithTemplate)},
+		"dep-2": {DeploymentID: "dep-2", Type: "LlmProvider", Content: []byte(providerWithTemplate)},
+		"dep-3": {DeploymentID: "dep-3", Type: "RestApi", Content: []byte(providerWithTemplate)},
+	}, "org-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got["llama-v1-0"] == "" {
+		t.Errorf("expected only llama-v1-0, got %v", got)
+	}
+}
