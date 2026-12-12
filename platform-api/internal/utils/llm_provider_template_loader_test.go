@@ -21,6 +21,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/wso2/api-platform/platform-api/internal/model"
+	"gopkg.in/yaml.v3"
 )
 
 // The loader must take groupId from the YAML's spec.groupId, independent of the
@@ -92,5 +95,40 @@ func TestLoadLLMProviderTemplates_BuiltInsHaveGroupId(t *testing.T) {
 		if tpl.GroupID == "" {
 			t.Errorf("built-in %q has empty groupId", tpl.ID)
 		}
+	}
+}
+
+// A template marshalled for the gateway must keep its handle and token paths.
+func TestMarshalLLMProviderTemplateYAML(t *testing.T) {
+	in := &model.LLMProviderTemplate{
+		ID:           "llama-v1-0",
+		GroupID:      "llama",
+		Name:         "Llama",
+		ManagedBy:    "organization",
+		Version:      "v1.0",
+		PromptTokens: &model.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.prompt_tokens"},
+		ResourceMappings: &model.LLMProviderTemplateResourceMappings{Resources: []model.LLMProviderTemplateResourceMapping{{
+			Resource: "/chat/completions",
+			LLMProviderTemplateExtractionFields: model.LLMProviderTemplateExtractionFields{
+				TotalTokens: &model.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.total_tokens"},
+			},
+		}}},
+	}
+	out, err := MarshalLLMProviderTemplateYAML(in)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var doc llmProviderTemplateYAML
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if doc.Kind != "LlmProviderTemplate" || doc.Metadata.Name != "llama-v1-0" || doc.Spec.GroupID != "llama" {
+		t.Fatalf("unexpected identity: %+v", doc)
+	}
+	if doc.Spec.PromptTokens == nil || doc.Spec.PromptTokens.Identifier != "$.usage.prompt_tokens" {
+		t.Errorf("promptTokens not kept: %+v", doc.Spec.PromptTokens)
+	}
+	if r := doc.Spec.ResourceMappings; r == nil || len(r.Resources) != 1 || r.Resources[0].TotalTokens == nil {
+		t.Errorf("resource mappings not kept: %+v", r)
 	}
 }
