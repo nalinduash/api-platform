@@ -187,6 +187,32 @@ func TestAPIUtilsService_ExtractYAMLFromZip(t *testing.T) {
 	})
 }
 
+// An LLM provider zip carries the provider first and its custom template after it.
+func TestAPIUtilsService_ExtractYAMLFilesFromZip_KeepsOrder(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := NewAPIUtilsService(PlatformAPIConfig{BaseURL: "http://localhost"}, testHTTPClient(), logger)
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range []struct{ name, body string }{
+		{"llm-provider-p1.yaml", "kind: LlmProvider"},
+		{"readme.txt", "skip me"},
+		{"llm-provider-template-llama.yaml", "kind: LlmProviderTemplate"},
+	} {
+		w, err := zw.Create(f.name)
+		require.NoError(t, err)
+		_, err = w.Write([]byte(f.body))
+		require.NoError(t, err)
+	}
+	require.NoError(t, zw.Close())
+
+	files, err := svc.ExtractYAMLFilesFromZip(buf.Bytes())
+	require.NoError(t, err)
+	require.Len(t, files, 2)
+	assert.Equal(t, "kind: LlmProvider", string(files[0]))
+	assert.Equal(t, "kind: LlmProviderTemplate", string(files[1]))
+}
+
 func TestAPIUtilsService_SaveAPIDefinition(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := PlatformAPIConfig{BaseURL: "http://localhost"}

@@ -1785,3 +1785,43 @@ func TestLLMDeploymentService_RecordsAuditForFailedWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestLLMDeploymentService_ApplyControlPlaneTemplate(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	newService := func(t *testing.T) (*LLMDeploymentService, storage.Storage) {
+		store := storage.NewConfigStore()
+		db := newTestSQLiteStorage(t, logger)
+		routerConfig := &config.RouterConfig{ListenerPort: 8080}
+		apiDeploymentService := newTestAPIDeploymentService(store, db, nil, nil, nil)
+		return NewLLMDeploymentService(store, db, nil, nil, nil, apiDeploymentService, routerConfig, nil, nil), db
+	}
+
+	t.Run("creates a missing template", func(t *testing.T) {
+		service, db := newService(t)
+		require.NoError(t, service.ApplyControlPlaneTemplate(testLLMTemplateYAML("llama-v1-0", "Llama"), "corr", logger))
+		got, err := db.GetLLMProviderTemplateByHandle("llama-v1-0")
+		require.NoError(t, err)
+		assert.Equal(t, "Llama", got.Configuration.Spec.DisplayName)
+	})
+
+	t.Run("updates an existing custom template", func(t *testing.T) {
+		service, db := newService(t)
+		require.NoError(t, db.SaveLLMProviderTemplate(testStoredLLMTemplate("tpl-1", "llama-v1-0", "Llama")))
+		require.NoError(t, service.ApplyControlPlaneTemplate(testLLMTemplateYAML("llama-v1-0", "Llama 2"), "corr", logger))
+		got, err := db.GetLLMProviderTemplateByHandle("llama-v1-0")
+		require.NoError(t, err)
+		assert.Equal(t, "Llama 2", got.Configuration.Spec.DisplayName)
+	})
+
+	t.Run("leaves a built-in template alone", func(t *testing.T) {
+		service, db := newService(t)
+		builtIn := testStoredLLMTemplate("tpl-openai", "openai", "OpenAI")
+		managedBy := models.BuiltInTemplateManagedBy
+		builtIn.Configuration.Spec.ManagedBy = &managedBy
+		require.NoError(t, db.SaveLLMProviderTemplate(builtIn))
+		require.NoError(t, service.ApplyControlPlaneTemplate(testLLMTemplateYAML("openai", "Changed"), "corr", logger))
+		got, err := db.GetLLMProviderTemplateByHandle("openai")
+		require.NoError(t, err)
+		assert.Equal(t, "OpenAI", got.Configuration.Spec.DisplayName)
+	})
+}
