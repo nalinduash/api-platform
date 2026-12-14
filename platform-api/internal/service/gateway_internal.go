@@ -111,8 +111,10 @@ func (s *GatewayInternalAPIService) SetLLMProviderTemplateRepo(templateRepo repo
 }
 
 // GetCustomTemplateForLLMProvider returns the YAML of the template a deployed provider
-// uses, keyed by its handle, so the gateway can create it before the provider.
-// Built-in templates are left out: every gateway already ships them.
+// uses, keyed by its handle, so the gateway can create it before the provider. The YAML
+// is the Model Hub's gateway template, stored when the template was imported from the
+// Hub, under the organization's handle. Built-in templates are left out: every gateway
+// already ships them. So is any other template: it has no gateway template to send.
 func (s *GatewayInternalAPIService) GetCustomTemplateForLLMProvider(providerYaml, orgID string) (map[string]string, error) {
 	if s.templateRepo == nil {
 		return nil, nil
@@ -129,12 +131,12 @@ func (s *GatewayInternalAPIService) GetCustomTemplateForLLMProvider(providerYaml
 	if err != nil {
 		return nil, fmt.Errorf("failed to get LLM provider template: %w", err)
 	}
-	if tpl == nil || tpl.ManagedBy == constants.TemplateManagedByWSO2 {
+	if tpl == nil || tpl.ManagedBy == constants.TemplateManagedByWSO2 || tpl.GatewayTemplate == "" {
 		return nil, nil
 	}
-	content, err := utils.MarshalLLMProviderTemplateYAML(tpl)
+	content, err := utils.RenameGatewayTemplate(tpl.GatewayTemplate, tpl)
 	if err != nil {
-		return nil, fmt.Errorf("failed to render LLM provider template: %w", err)
+		return nil, fmt.Errorf("failed to prepare LLM provider template: %w", err)
 	}
 	return map[string]string{handle: string(content)}, nil
 }
