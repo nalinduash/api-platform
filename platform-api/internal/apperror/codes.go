@@ -61,17 +61,18 @@ const (
 // resource referenced in the request body, and VERSION codes distinguish a
 // missing/duplicate version from a missing/duplicate template.
 const (
-	CodeLLMProviderTemplateNotFound          = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
-	CodeLLMProviderTemplateVersionNotFound   = "LLM_PROVIDER_TEMPLATE_VERSION_NOT_FOUND"
-	CodeLLMProviderTemplateRefNotFound       = "LLM_PROVIDER_TEMPLATE_REF_NOT_FOUND"
-	CodeLLMProviderTemplateExists            = "LLM_PROVIDER_TEMPLATE_EXISTS"
-	CodeLLMProviderTemplateVersionExists     = "LLM_PROVIDER_TEMPLATE_VERSION_EXISTS"
-	CodeLLMProviderTemplateManagedByReserved = "LLM_PROVIDER_TEMPLATE_MANAGED_BY_RESERVED"
-	CodeLLMProviderTemplateInUse             = "LLM_PROVIDER_TEMPLATE_IN_USE"
-	CodeLLMProviderTemplateDisabled          = "LLM_PROVIDER_TEMPLATE_DISABLED"
-	CodeLLMProviderTemplateReadOnly          = "LLM_PROVIDER_TEMPLATE_READ_ONLY"
-	CodeLLMProviderTemplateNotToggleable     = "LLM_PROVIDER_TEMPLATE_NOT_TOGGLEABLE"
-	CodeLLMProviderTemplateBuiltInImmutable  = "LLM_PROVIDER_TEMPLATE_BUILT_IN_IMMUTABLE"
+	CodeLLMProviderTemplateNotFound            = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
+	CodeLLMProviderTemplateVersionNotFound     = "LLM_PROVIDER_TEMPLATE_VERSION_NOT_FOUND"
+	CodeLLMProviderTemplateRefNotFound         = "LLM_PROVIDER_TEMPLATE_REF_NOT_FOUND"
+	CodeLLMProviderTemplateExists              = "LLM_PROVIDER_TEMPLATE_EXISTS"
+	CodeLLMProviderTemplateVersionExists       = "LLM_PROVIDER_TEMPLATE_VERSION_EXISTS"
+	CodeLLMProviderTemplateManagedByReserved   = "LLM_PROVIDER_TEMPLATE_MANAGED_BY_RESERVED"
+	CodeLLMProviderTemplateInUse               = "LLM_PROVIDER_TEMPLATE_IN_USE"
+	CodeLLMProviderTemplateDisabled            = "LLM_PROVIDER_TEMPLATE_DISABLED"
+	CodeLLMProviderTemplateReadOnly            = "LLM_PROVIDER_TEMPLATE_READ_ONLY"
+	CodeLLMProviderTemplateNotToggleable       = "LLM_PROVIDER_TEMPLATE_NOT_TOGGLEABLE"
+	CodeLLMProviderTemplateBuiltInImmutable    = "LLM_PROVIDER_TEMPLATE_BUILT_IN_IMMUTABLE"
+	CodeLLMProviderTemplateModelHubUnavailable = "LLM_PROVIDER_TEMPLATE_MODEL_HUB_UNAVAILABLE"
 )
 
 // Gateway domain codes, matching the examples documented in resources/openapi.yaml.

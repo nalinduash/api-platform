@@ -137,6 +137,10 @@ var (
 	LLMProviderTemplateReadOnly          = def(CodeLLMProviderTemplateReadOnly, http.StatusForbidden, "Built-in templates are read-only and cannot be modified.")
 	LLMProviderTemplateNotToggleable     = def(CodeLLMProviderTemplateNotToggleable, http.StatusForbidden, "Only built-in templates can be enabled or disabled.")
 	LLMProviderTemplateBuiltInImmutable  = def(CodeLLMProviderTemplateBuiltInImmutable, http.StatusForbidden, "Built-in templates cannot have new versions. Create a copy to make a custom template.")
+	// LLMProviderTemplateModelHubUnavailable: a template that names a Model Hub source
+	// takes its gateway template from the Hub, and the Hub did not answer.
+	LLMProviderTemplateModelHubUnavailable = def(CodeLLMProviderTemplateModelHubUnavailable, http.StatusServiceUnavailable,
+		"The Model Hub could not be reached. Please try again.")
 )
 
 // Gateway entries.
