@@ -48,6 +48,7 @@ type llmProviderTemplateConfig struct {
 	RequestModel     *model.ExtractionIdentifier                `json:"requestModel,omitempty"`
 	ResponseModel    *model.ExtractionIdentifier                `json:"responseModel,omitempty"`
 	ResourceMappings *model.LLMProviderTemplateResourceMappings `json:"resourceMappings,omitempty"`
+	GatewayTemplate  string                                     `json:"gatewayTemplate,omitempty"`
 }
 
 func NewLLMProviderTemplateRepo(db *database.DB) LLMProviderTemplateRepository {
@@ -101,6 +102,7 @@ func (r *LLMProviderTemplateRepo) Create(t *model.LLMProviderTemplate) error {
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
 		ResourceMappings: t.ResourceMappings,
+		GatewayTemplate:  t.GatewayTemplate,
 	})
 	if err != nil {
 		return err
@@ -135,6 +137,7 @@ func (r *LLMProviderTemplateRepo) CreateImportedVersion(t *model.LLMProviderTemp
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
 		ResourceMappings: t.ResourceMappings,
+		GatewayTemplate:  t.GatewayTemplate,
 	})
 	if err != nil {
 		return false, err
@@ -259,6 +262,7 @@ func (r *LLMProviderTemplateRepo) CreateNewVersion(t *model.LLMProviderTemplate)
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
 		ResourceMappings: t.ResourceMappings,
+		GatewayTemplate:  t.GatewayTemplate,
 	})
 	if err != nil {
 		return err
@@ -489,6 +493,7 @@ func scanTemplate(s rowScanner) (*model.LLMProviderTemplate, error) {
 		t.RequestModel = cfg.RequestModel
 		t.ResponseModel = cfg.ResponseModel
 		t.ResourceMappings = cfg.ResourceMappings
+		t.GatewayTemplate = cfg.GatewayTemplate
 	}
 	return &t, nil
 }
@@ -589,6 +594,7 @@ func (r *LLMProviderTemplateRepo) Update(t *model.LLMProviderTemplate) error {
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
 		ResourceMappings: t.ResourceMappings,
+		GatewayTemplate:  t.GatewayTemplate,
 	})
 	if err != nil {
 		return err

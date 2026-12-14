@@ -201,6 +201,12 @@ type LLMProviderTemplate struct {
 	Origin           string                               `json:"origin,omitempty" db:"origin"`
 	CreatedAt        time.Time                            `json:"createdAt" db:"created_at"`
 	UpdatedAt        time.Time                            `json:"updatedAt" db:"updated_at"`
+
+	// GatewayTemplate is the gateway's LlmProviderTemplate YAML as the Model Hub
+	// released it, for a template imported from the Hub (Metadata.ModelHub). It is
+	// stored in the configuration column and shipped to gateways with deployments;
+	// the REST API never returns it.
+	GatewayTemplate string `json:"-" db:"-"`
 }
 
 // LLMProvider represents an LLM provider entity

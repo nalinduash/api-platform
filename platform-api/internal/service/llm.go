@@ -47,6 +47,11 @@ type LLMProviderTemplateService struct {
 	repo      repository.LLMProviderTemplateRepository
 	auditRepo repository.AuditRepository
 	identity  *IdentityService
+	// modelHubAPIURL is where a template imported from the Model Hub gets its
+	// gateway template; empty when no Model Hub is configured.
+	modelHubAPIURL string
+	// fetchGatewayTemplate is utils.FetchModelHubGatewayTemplate; tests replace it.
+	fetchGatewayTemplate func(ctx context.Context, apiURL, provider, version string) (string, error)
 }
 
 type LLMProviderService struct {
@@ -82,7 +87,36 @@ type LLMProxyService struct {
 }
 
 func NewLLMProviderTemplateService(repo repository.LLMProviderTemplateRepository, auditRepo repository.AuditRepository, identity *IdentityService) *LLMProviderTemplateService {
-	return &LLMProviderTemplateService{repo: repo, auditRepo: auditRepo, identity: identity}
+	return &LLMProviderTemplateService{repo: repo, auditRepo: auditRepo, identity: identity,
+		fetchGatewayTemplate: utils.FetchModelHubGatewayTemplate}
+}
+
+// SetModelHub sets the Model Hub that templates imported from the Hub get their
+// gateway template from.
+func (s *LLMProviderTemplateService) SetModelHub(cfg config.ModelHub) {
+	s.modelHubAPIURL = strings.TrimSpace(cfg.APIURL)
+}
+
+// modelHubGatewayTemplate returns the gateway template of the Model Hub provider
+// version a template was imported from, so the gateway deploys the Hub's own copy
+// with every field it supports. A template with no Model Hub source has none.
+func (s *LLMProviderTemplateService) modelHubGatewayTemplate(metadata *model.LLMProviderTemplateMetadata) (string, error) {
+	if metadata == nil || metadata.ModelHub == nil {
+		return "", nil
+	}
+	if s.modelHubAPIURL == "" {
+		return "", apperror.ValidationFailed.New("Templates cannot be imported from the Model Hub because no Model Hub is configured.")
+	}
+	source := metadata.ModelHub
+	content, err := s.fetchGatewayTemplate(context.Background(), s.modelHubAPIURL, source.Provider, source.Version)
+	switch {
+	case err == nil:
+		return content, nil
+	case errors.Is(err, utils.ErrModelHubTemplateNotFound):
+		return "", apperror.ValidationFailed.New("The Model Hub has no gateway template for this provider version.")
+	default:
+		return "", apperror.LLMProviderTemplateModelHubUnavailable.Wrap(err)
+	}
 }
 
 // toTemplateAPI converts m via mapTemplateModelToAPI and resolves its
@@ -342,6 +376,9 @@ func (s *LLMProviderTemplateService) Create(orgUUID, createdBy string, req *api.
 		return nil, err
 	}
 	m.ResourceMappings = resourceMappings
+	if m.GatewayTemplate, err = s.modelHubGatewayTemplate(m.Metadata); err != nil {
+		return nil, err
+	}
 
 	if err := s.repo.Create(m); err != nil {
 		if isSQLiteUniqueConstraint(err) {
@@ -474,6 +511,8 @@ func (s *LLMProviderTemplateService) Update(orgUUID, handle, updatedBy string, r
 	}
 	m.ResourceMappings = resourceMappings
 	m.Metadata = keepTemplateModelHub(m.Metadata, existing.Metadata)
+	// The Model Hub source cannot change, so neither does the gateway template taken from it.
+	m.GatewayTemplate = existing.GatewayTemplate
 
 	// A DP-originated (gateway_api) template is read-only in the control plane for
 	// changes to the gateway-deployed spec: displayName, managedBy, the token-extraction
@@ -658,6 +697,9 @@ func (s *LLMProviderTemplateService) CreateVersion(orgUUID, groupID, createdBy s
 		return nil, err
 	}
 	m.ResourceMappings = resourceMappings
+	if m.GatewayTemplate, err = s.modelHubGatewayTemplate(m.Metadata); err != nil {
+		return nil, err
+	}
 
 	if err := s.repo.CreateNewVersion(m); err != nil {
 		switch {
