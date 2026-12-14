@@ -18,11 +18,14 @@
 package service
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/wso2/api-platform/platform-api/api"
+	"github.com/wso2/api-platform/platform-api/config"
 	"github.com/wso2/api-platform/platform-api/internal/apperror"
 	"github.com/wso2/api-platform/platform-api/internal/constants"
 	"github.com/wso2/api-platform/platform-api/internal/model"
@@ -292,10 +295,30 @@ func TestLLMProviderTemplateServiceCreate_RejectsInvalidEndpoint(t *testing.T) {
 	}
 }
 
-// A template imported from the Model Hub records the provider version it came from.
+// hubGatewayTemplateYAML stands in for a gateway template served by the Model Hub.
+const hubGatewayTemplateYAML = "apiVersion: gateway.api-platform.wso2.com/v1\nkind: LlmProviderTemplate\nmetadata:\n  name: gemini\nspec:\n  displayName: Gemini\n"
+
+// hubFetchCall records one call to the service's Model Hub fetch.
+type hubFetchCall struct{ apiURL, provider, version string }
+
+// newModelHubTemplateService returns a template service with a Model Hub configured
+// whose gateway template fetch answers (content, err) and records each call.
+func newModelHubTemplateService(repo *mockLLMProviderTemplateCRUDRepo, content string, err error) (*LLMProviderTemplateService, *[]hubFetchCall) {
+	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+	svc.SetModelHub(config.ModelHub{APIURL: " http://model-hub:8080/api/v1 "})
+	calls := &[]hubFetchCall{}
+	svc.fetchGatewayTemplate = func(_ context.Context, apiURL, provider, version string) (string, error) {
+		*calls = append(*calls, hubFetchCall{apiURL, provider, version})
+		return content, err
+	}
+	return svc, calls
+}
+
+// A template imported from the Model Hub records the provider version it came from,
+// and stores that version's gateway template, fetched from the Hub.
 func TestLLMProviderTemplateServiceCreate_RecordsModelHubSource(t *testing.T) {
 	repo := &mockLLMProviderTemplateCRUDRepo{}
-	svc := NewLLMProviderTemplateService(repo, &noopAuditRepo{}, newTestIdentityService())
+	svc, calls := newModelHubTemplateService(repo, hubGatewayTemplateYAML, nil)
 
 	req := validTemplateRequest("Gemini Hub")
 	req.Metadata.ModelHub = &api.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
@@ -309,6 +332,111 @@ func TestLLMProviderTemplateServiceCreate_RecordsModelHubSource(t *testing.T) {
 	}
 	if resp.Metadata == nil || resp.Metadata.ModelHub == nil || resp.Metadata.ModelHub.Provider != "gemini" || resp.Metadata.ModelHub.Version != "1.0" {
 		t.Fatalf("expected the Model Hub source in the response, got: %#v", resp.Metadata)
+	}
+	wantCall := hubFetchCall{"http://model-hub:8080/api/v1", "gemini", "1.0"}
+	if len(*calls) != 1 || (*calls)[0] != wantCall {
+		t.Fatalf("expected one fetch %+v, got: %+v", wantCall, *calls)
+	}
+	if repo.created.GatewayTemplate != hubGatewayTemplateYAML {
+		t.Fatalf("expected the Hub's gateway template to be stored, got: %q", repo.created.GatewayTemplate)
+	}
+}
+
+// A template that did not come from the Hub never asks the Hub for anything.
+func TestLLMProviderTemplateServiceCreate_NoModelHubSourceNoFetch(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	svc, calls := newModelHubTemplateService(repo, hubGatewayTemplateYAML, nil)
+
+	if _, err := svc.Create("org-1", "alice", validTemplateRequest("My Provider")); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("expected no Model Hub fetch, got: %+v", *calls)
+	}
+	if repo.created == nil || repo.created.GatewayTemplate != "" {
+		t.Fatalf("expected no gateway template, got: %#v", repo.created)
+	}
+}
+
+// Without its gateway template a Hub import could not be deployed, so the
+// import fails and nothing is stored.
+func TestLLMProviderTemplateServiceCreate_ModelHubFailures(t *testing.T) {
+	cases := map[string]struct {
+		configured bool
+		fetchErr   error
+		want       apperror.Def
+	}{
+		"no Model Hub configured": {configured: false, want: apperror.ValidationFailed},
+		"version not in the Hub":  {configured: true, fetchErr: utils.ErrModelHubTemplateNotFound, want: apperror.ValidationFailed},
+		"Hub unreachable":         {configured: true, fetchErr: errors.New("failed to reach the Model Hub"), want: apperror.LLMProviderTemplateModelHubUnavailable},
+	}
+	for name, tc := range cases {
+		repo := &mockLLMProviderTemplateCRUDRepo{}
+		svc, calls := newModelHubTemplateService(repo, "", tc.fetchErr)
+		if !tc.configured {
+			svc.SetModelHub(config.ModelHub{})
+		}
+
+		req := validTemplateRequest("Gemini Hub")
+		req.Metadata.ModelHub = &api.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}
+		if _, err := svc.Create("org-1", "alice", req); !tc.want.Is(err) {
+			t.Fatalf("[%s] expected %s, got: %v", name, tc.want.Code, err)
+		}
+		if repo.createCalled {
+			t.Fatalf("[%s] did not expect repository create to be called", name)
+		}
+		if !tc.configured && len(*calls) != 0 {
+			t.Fatalf("[%s] expected no fetch without a Model Hub, got: %+v", name, *calls)
+		}
+	}
+}
+
+// A new version of a Hub template takes the gateway template of the Hub version it names.
+func TestLLMProviderTemplateServiceCreateVersion_StoresModelHubGatewayTemplate(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{countVersionsResult: 1}
+	svc, calls := newModelHubTemplateService(repo, hubGatewayTemplateYAML, nil)
+
+	name := "Gemini Hub"
+	endpoint := "https://api.example.com"
+	req := &api.CreateLLMProviderTemplateVersionRequest{
+		DisplayName: &name,
+		Version:     "v2.0",
+		Metadata: &api.LLMProviderTemplateMetadata{
+			EndpointUrl: &endpoint,
+			ModelHub:    &api.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "2.0"},
+		},
+	}
+	if _, err := svc.CreateVersion("org-1", "gemini-hub", "alice", req); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0].version != "2.0" {
+		t.Fatalf("expected one fetch of Hub version 2.0, got: %+v", *calls)
+	}
+	if repo.createdVersion == nil || repo.createdVersion.GatewayTemplate != hubGatewayTemplateYAML {
+		t.Fatalf("expected the Hub's gateway template on the new version, got: %#v", repo.createdVersion)
+	}
+}
+
+// An update keeps the stored gateway template and does not go back to the Hub.
+func TestLLMProviderTemplateServiceUpdate_KeepsGatewayTemplate(t *testing.T) {
+	repo := &mockLLMProviderTemplateCRUDRepo{}
+	repo.getByIDFunc = func(templateID, orgUUID string) (*model.LLMProviderTemplate, error) {
+		return &model.LLMProviderTemplate{
+			ID: templateID, OrganizationUUID: orgUUID, ManagedBy: "model-hub", Version: "v1.0",
+			Metadata:        &model.LLMProviderTemplateMetadata{ModelHub: &model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"}},
+			GatewayTemplate: hubGatewayTemplateYAML,
+		}, nil
+	}
+	svc, calls := newModelHubTemplateService(repo, "changed", nil)
+
+	if _, err := svc.Update("org-1", "gemini-hub", "alice", validTemplateRequest("Gemini Hub")); err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("expected no Model Hub fetch on update, got: %+v", *calls)
+	}
+	if repo.updated == nil || repo.updated.GatewayTemplate != hubGatewayTemplateYAML {
+		t.Fatalf("expected the stored gateway template to be kept, got: %#v", repo.updated)
 	}
 }
 

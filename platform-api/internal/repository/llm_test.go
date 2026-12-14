@@ -281,6 +281,55 @@ func TestLLMProviderTemplateRepo_StoresModelHubSource(t *testing.T) {
 	}
 }
 
+// The Model Hub gateway template is kept in the configuration column too, and
+// survives an update.
+func TestLLMProviderTemplateRepo_StoresGatewayTemplate(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+
+	repo := NewLLMProviderTemplateRepo(db)
+
+	orgUUID := "org-tpl-gw"
+	createTestOrganizationAndProject(t, db, orgUUID, "project-tpl-gw")
+
+	const gatewayTemplate = "apiVersion: gateway.api-platform.wso2.com/v1\nkind: LlmProviderTemplate\nmetadata:\n  name: gemini\n"
+	tpl := &model.LLMProviderTemplate{
+		OrganizationUUID: orgUUID,
+		ID:               "gemini-hub",
+		GroupID:          "gemini-hub",
+		Name:             "Gemini Hub",
+		ManagedBy:        "model-hub",
+		Version:          "v1.0",
+		Metadata: &model.LLMProviderTemplateMetadata{
+			ModelHub: &model.LLMProviderTemplateModelHubSource{Provider: "gemini", Version: "1.0"},
+		},
+		GatewayTemplate: gatewayTemplate,
+	}
+	if err := repo.Create(tpl); err != nil {
+		t.Fatalf("failed to create template: %v", err)
+	}
+
+	got, err := repo.GetByID("gemini-hub", orgUUID)
+	if err != nil {
+		t.Fatalf("GetByID error: %v", err)
+	}
+	if got == nil || got.GatewayTemplate != gatewayTemplate {
+		t.Fatalf("GetByID gateway template = %q, want %q", got.GatewayTemplate, gatewayTemplate)
+	}
+
+	got.Description = "edited"
+	if err := repo.Update(got); err != nil {
+		t.Fatalf("failed to update template: %v", err)
+	}
+	got, err = repo.GetByID("gemini-hub", orgUUID)
+	if err != nil {
+		t.Fatalf("GetByID after update error: %v", err)
+	}
+	if got.GatewayTemplate != gatewayTemplate {
+		t.Fatalf("gateway template after update = %q, want %q", got.GatewayTemplate, gatewayTemplate)
+	}
+}
+
 // CreateImportedVersion must decide is_latest from the family it reads inside its own transaction
 // (not from any pre-computed value), so a lower version added after a higher one never steals the
 // latest slot and a genuine duplicate version is rejected. This is the regression guard for the
