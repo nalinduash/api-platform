@@ -980,3 +980,12 @@ environment     = "production"  # sent as each event's environment; "" leaves it
 token_url     = ""
 client_id     = ""
 client_secret = ""
+
+# -----------------------------------------------------------------------------
+# Model Hub — where LLM provider templates are imported from. A template that
+# records a Model Hub source (metadata.modelHub) gets that provider version's
+# gateway template from the Hub when it is created, and the gateway deploys
+# that copy. No default: left empty, such a template cannot be created.
+# -----------------------------------------------------------------------------
+[platform_api.model_hub]
+api_url = ""   # e.g. http://localhost:8080/api/v1

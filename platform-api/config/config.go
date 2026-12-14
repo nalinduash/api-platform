@@ -216,6 +216,7 @@ type Server struct {
 	MCPServer            MCPServer            `koanf:"mcp_server"`
 	Organizations        Organizations        `koanf:"organizations"`
 	FeatureUsage         FeatureUsage         `koanf:"feature_usage"`
+	ModelHub             ModelHub             `koanf:"model_hub"`
 }
 
 // APIPortalPublication sets the time and retry limits of the calls made to an API Portal
@@ -1142,6 +1143,9 @@ func LoadConfig(configPaths ...string) (*Server, error) {
 		return nil, err
 	}
 	if err := validateFeatureUsageConfig(&cfg.FeatureUsage); err != nil {
+		return nil, err
+	}
+	if err := validateModelHubConfig(&cfg.ModelHub); err != nil {
 		return nil, err
 	}
 
