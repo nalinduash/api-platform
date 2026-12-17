@@ -2649,8 +2649,10 @@ func (c *Client) handleLLMProviderDeployedEvent(event map[string]interface{}) {
 
 	// The provider resolves its template by handle, so the template must exist first.
 	yamlData := yamlFiles[0]
+	// The template event needs its own id: the provider event below uses the
+	// correlation id, and the event hub drops a second event with the same id.
 	for _, templateData := range yamlFiles[1:] {
-		if err := c.llmDeploymentService.ApplyControlPlaneTemplate(templateData, deployedEvent.CorrelationID, c.logger); err != nil {
+		if err := c.llmDeploymentService.ApplyControlPlaneTemplate(templateData, deployedEvent.CorrelationID+"-template", c.logger); err != nil {
 			c.logger.Error("Failed to apply LLM provider template from control plane",
 				slog.String("provider_id", providerID),
 				slog.Any("error", err),
